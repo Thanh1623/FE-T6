@@ -2,15 +2,16 @@ import Paged from "@/components/Paged";
 import Link from "next/link";
 import { roleLabel, requireUser } from "@/lib/session";
 import { getTeams } from "@/lib/pipeline";
-import { myQueue } from "@/lib/pipeline";
 import { fmtDate } from "@/lib/data";
+import { compareTasks, loadTasks } from "@/lib/tasks-data";
 
 // Việc của tôi: mỗi vai trò thấy đúng phần việc cần làm (vẽ 3D, quay source, duyệt mẫu, bước tiếp theo…)
-export default async function MyTasksPage() {
+export default async function MyTasksPage({ searchParams }: PageProps<"/tasks">) {
   const user = await requireUser();
+  const sp = await searchParams;
   const team = user.team_id ? (await getTeams()).find((t) => t.id === user.team_id)?.name ?? null : null;
-  const groups = await myQueue(user);
-  const total = groups.reduce((n, g) => n + (g.passive ? 0 : g.items.length), 0);
+  const { groups, total } = await loadTasks(user);
+  const parity = sp.check === "1" ? await compareTasks(user) : null;
 
   return (
     <div className="mx-auto max-w-4xl space-y-4">
@@ -20,6 +21,12 @@ export default async function MyTasksPage() {
           {user.full_name} · {roleLabel(user.role, team)}{user.is_team_lead ? " · trưởng team" : ""} · {total ? `${total} việc đang chờ` : "không có việc tồn"}
         </p>
       </div>
+
+      {parity && (
+        <pre className={`overflow-auto rounded-lg p-3 text-xs ${parity.ok ? "bg-grid" : "bg-bad/10 text-bad"}`}>
+          {JSON.stringify(parity, null, 2)}
+        </pre>
+      )}
 
       {groups.length === 0 ? (
         <div className="rounded-xl border border-dashed border-line bg-surface p-8 text-center text-ink-2">

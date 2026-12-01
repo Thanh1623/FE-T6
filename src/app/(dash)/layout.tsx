@@ -9,7 +9,8 @@ import { logout } from "@/app/login/actions";
 import { sb } from "@/lib/supabase/admin";
 import { fmtDate, fmtDateTime, getAccounts, getLatestSyncLogs } from "@/lib/data";
 import { TOKEN_LABELS, tokenStatuses, type TokenSource } from "@/lib/meta/token";
-import { getTeams, myQueueCount } from "@/lib/pipeline";
+import { getTeams } from "@/lib/pipeline";
+import { loadTasks } from "@/lib/tasks-data";
 import FastTip from "@/components/FastTip";
 import { loadApiStale } from "@/lib/api-stale";
 
@@ -22,7 +23,7 @@ export default async function DashLayout({ children }: LayoutProps<"/">) {
   const isStaff = user.role === "admin" || user.role === "rnd";
   // Số việc chờ (sidebar) tải song song, KHÔNG chặn trang — sidebar nhận Promise và hiện số khi có
   const badges = Promise.all([
-    myQueueCount(user),
+    loadTasks(user).then((d) => d.total).catch(() => 0),
     // Việc giao chờ tiếp nhận: người thuộc team nhận thấy số của team mình, Quản lý thấy tất cả (chưa chạy migration 033 → đếm chung như cũ)
     (async () => {
       const base = () => sb.rnd().from("handoffs").select("*", { count: "exact", head: true }).eq("status", "pending");

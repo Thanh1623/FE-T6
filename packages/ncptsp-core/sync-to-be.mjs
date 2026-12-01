@@ -7,6 +7,7 @@ const FILES = [
   "sync-auth.cjs",
   "spu-summary-bundle.cjs",
   "videos-bundle.cjs",
+  "tasks-bundle.cjs",
 ];
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -28,5 +29,12 @@ for (const f of FILES) {
     process.exit(1);
   }
   cpSync(src, path.join(destDir, f));
+}
+const nm = path.resolve(destDir, "../../../node_modules/@ncptsp/core/dist");
+if (existsSync(path.dirname(nm))) {
+  mkdirSync(nm, { recursive: true });
+  for (const f of FILES) {
+    cpSync(path.join(destDir, f), path.join(nm, f));
+  }
 }
 console.log("sync-to-be: copied →", destDir);
