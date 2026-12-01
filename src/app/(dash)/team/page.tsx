@@ -1,36 +1,23 @@
-import { Suspense } from "react";
 import Link from "next/link";
 import { requireUser } from "@/lib/session";
-import { sb } from "@/lib/supabase/admin";
-import { teamStats } from "@/lib/team-stats";
-import { fmtInt, todayVN } from "@/lib/data";
-import { ROLE_LABELS, normalizeRole } from "@/lib/roles";
+import { fmtInt } from "@/lib/data";
+import { ROLE_LABELS } from "@/lib/roles";
 import { tiktokConfigured } from "@/lib/tiktok/api";
-import { TT_NAME_PREFIX } from "@/lib/tiktok/name";
 import PageLists from "./PageLists";
 import ConnectForm from "./ConnectForm";
 import SourcePicker from "./SourcePicker";
 import MetaAdmin from "./MetaAdmin";
-import TagManager, { type TeamTag } from "./TagManager";
+import TagManager from "./TagManager";
 import TeamAdmin from "@/components/users/TeamAdmin";
-import { getTeams } from "@/lib/pipeline";
+import { localTeamPage, TEAM_FREE, type TeamTab } from "@/lib/team-page";
+import {
+  asQuery, comparePage, nestGet, nestQueryPath, nestTeamEnabled, stableJson,
+} from "@/lib/nest";
 
-type Ch = { id: string; name: string; platform: string; team_id: string | null; username?: string | null; is_rnd?: boolean };
-type Member = { id: string; full_name: string; role: string; team_id: string | null; is_team_lead: boolean };
-type Tab = "pages" | "members" | "tags" | "connect";
-
-const FREE = "free";   // mục "Page chưa có team" trong danh sách team (chỉ Quản lý)
-const shift = (d: string, n: number) => new Date(Date.parse(d) + n * 86_400_000).toISOString().slice(0, 10);
+type Tab = TeamTab;
+const FREE = TEAM_FREE;
 const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).slice(-2).join("").toUpperCase();
-
-type Stats = Promise<{ views: number | null; sold: number | null }>;
-async function StatValue({ stats, k }: { stats: Stats; k: "views" | "sold" }) {
-  const v = (await stats)[k];
-  return <>{v === null ? "—" : fmtInt(v)}</>;
-}
-const statTile = (stats: Stats, k: "views" | "sold") => (
-  <Suspense fallback={<span className="text-ink-muted">…</span>}><StatValue stats={stats} k={k} /></Suspense>
-);
+const statNum = (v: number | null) => (v === null ? "—" : fmtInt(v));
 
 function Tile({ label, value, hint, tone }: { label: string; value: React.ReactNode; hint?: string; tone?: "warn" | "accent" | "good" }) {
   const color = tone === "warn" ? "text-warn-ink" : tone === "accent" ? "text-accent" : tone === "good" ? "text-good" : "";
@@ -53,75 +40,21 @@ export default async function TeamPage({ searchParams }: PageProps<"/team">) {
   const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : null);
   const ttOk = one("tiktok_ok"), ttErr = one("tiktok_error");
   const user = await requireUser(["admin", "rnd"]);
-  const isAdmin = user.role === "admin";
-
-  const [{ data: chRaw }, { data: teamsRaw }, { data: memRaw }] = await Promise.all([
-    // is_rnd (migration 022): chưa chạy migration thì đọc lại không có cột đó
-    (async () => {
-      const q = (cols: string) => sb.social().from("channels").select(cols).eq("is_active", true).order("platform").order("name");
-      const r = await q("id, name, platform, team_id, username, is_rnd");
-      return r.error?.code === "42703" ? await q("id, name, platform, team_id, username") : r;
-    })(),
-    sb.core().from("teams").select("id, name").eq("is_active", true).order("name"),
-    (() => {
-      const q = sb.core().from("profiles").select("id, full_name, role, team_id, is_team_lead").eq("is_active", true).order("full_name");
-      return isAdmin ? q : user.team_id ? q.eq("team_id", user.team_id) : Promise.resolve({ data: [] as Member[] });
-    })(),
-  ]);
-  // Quản lý: danh sách đầy đủ (kể cả team đã ngừng) + người dùng để thêm / đổi tên / ngừng team
-  const adminTeams = isAdmin ? await getTeams() : [];
-  const adminUsers = isAdmin ? ((await sb.core().from("profiles").select("id, email, full_name, role, is_active, team_id, is_team_lead").order("full_name")).data ?? []).map((u) => ({
-    id: u.id as string, email: u.email as string, full_name: u.full_name as string, role: normalizeRole(u.role), is_active: !!u.is_active, team_id: (u.team_id ?? null) as string | null, is_team_lead: !!u.is_team_lead,
-  })) : [];
-  const all = (chRaw ?? []) as unknown as Ch[];
-  const teams = (teamsRaw ?? []) as { id: string; name: string }[];
-  const members = ((memRaw ?? []) as Member[]).map((m) => ({ ...m, role: normalizeRole(m.role) }));
-  const teamName = new Map(teams.map((t) => [t.id, t.name]));
-
-  // Kênh dạng "tag thủ công" (id ttn:…) tách riêng khỏi danh sách Page thật
-  const isTag = (c: Ch) => c.id.startsWith(TT_NAME_PREFIX);
-  const channels = all.filter((c) => !isTag(c));
-  const tags: TeamTag[] = all.filter((c) => isTag(c) && c.team_id).map((c) => ({
-    id: c.id, name: c.name, platform: c.platform, raw: c.username ?? null, teamId: c.team_id!, teamName: teamName.get(c.team_id!) ?? "—",
-  }));
-  const freeCount = channels.filter((c) => !c.team_id).length;
-
-  // Team đang xem: Quản lý chọn ở danh sách (?t=), mặc định team của mình hoặc team đầu tiên; người khác luôn là team của mình
-  const wanted = one("t");
-  const sel = isAdmin
-    ? (wanted === FREE ? FREE : teams.some((t) => t.id === wanted) ? wanted! : user.team_id && teamName.has(user.team_id) ? user.team_id : teams[0]?.id ?? null)
-    : user.team_id;
-  const isFree = sel === FREE;
-  const team = sel && !isFree ? { id: sel, name: teamName.get(sel) ?? "—" } : null;
-  const canPick = isAdmin || (user.is_team_lead && !!user.team_id && user.team_id === team?.id);   // được chọn / bỏ Page, tag, kết nối
-  const tab: Tab = (["pages", "members", "tags", "connect"] as const).find((t) => t === one("tab") && (t !== "connect" || canPick)) ?? "pages";
+  const qsp = asQuery(sp as Record<string, unknown>);
+  const path = nestQueryPath("/team", qsp);
+  const data = nestTeamEnabled()
+    ? await nestGet<Awaited<ReturnType<typeof localTeamPage>>>(path)
+    : await localTeamPage(user, qsp);
+  const parity = qsp.check !== "2" ? null : nestTeamEnabled()
+    ? { ok: stableJson(await localTeamPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
+    : await comparePage(path, data, "local");
+  const {
+    isAdmin, canPick, isFree, tab, sel, team, teams, channels, tags, teamMembers, teamCh, teamTags,
+    rail, freeCount, stats, adminTeams, adminUsers,
+  } = data;
   const href = (t?: string | null, tb?: Tab) => { const p = new URLSearchParams(); if (t) p.set("t", t); if (tb && tb !== "pages") p.set("tab", tb); const s = p.toString(); return `/team${s ? `?${s}` : ""}`; };
-
-  // ----- Số liệu của team đang xem -----
-  const teamMembers = team ? members.filter((m) => m.team_id === team.id) : [];
   const leads = teamMembers.filter((m) => m.is_team_lead);
-  const teamCh = team ? channels.filter((c) => c.team_id === team.id) : [];
-  const teamTags = team ? tags.filter((t) => t.teamId === team.id) : [];
   const byPlat = (p: string) => teamCh.filter((c) => c.platform === p).length;
-
-  // Traffic + số bán 30 ngày gần nhất của team (các Page + tag của team). Lỗi đọc số liệu thì chỉ bỏ ô này, không làm hỏng trang.
-  // Không await ở đây: 2 ô số này tải sau (Suspense), phần còn lại của trang hiện ngay.
-  const statsP = team && (teamCh.length || teamTags.length)
-    ? (() => {
-        const to = todayVN(), from = shift(to, -29);
-        const chIds = teamCh.map((c) => c.id).sort();
-        return teamStats(chIds, [...chIds, ...teamTags.map((t) => t.id)].sort(), from, to);
-      })()
-    : Promise.resolve({ views: null, sold: null } as { views: number | null; sold: number | null });
-
-  // ----- Thông tin từng team cho danh sách bên trái -----
-  const rail = teams.map((t) => ({
-    id: t.id, name: t.name,
-    members: members.filter((m) => m.team_id === t.id).length,
-    lead: members.find((m) => m.team_id === t.id && m.is_team_lead)?.full_name ?? null,
-    pages: channels.filter((c) => c.team_id === t.id).length,
-    tags: tags.filter((x) => x.teamId === t.id).length,
-  }));
 
   const tabs: { id: Tab; label: string; count?: number }[] = [
     { id: "pages", label: "Kênh & Page", count: teamCh.length },
@@ -142,6 +75,12 @@ export default async function TeamPage({ searchParams }: PageProps<"/team">) {
         </div>
         <p className="max-w-sm text-right text-2xs text-ink-muted">Mỗi Page / tag chỉ thuộc 1 team nên số liệu các team không cộng trùng. Team chỉ thấy số liệu của mình.</p>
       </header>
+
+      {parity && (
+        <pre className={`overflow-auto rounded-lg p-3 text-xs ${parity.ok ? "bg-grid" : "bg-bad/10 text-bad"}`}>
+          {JSON.stringify(parity, null, 2)}
+        </pre>
+      )}
 
       {ttOk && <p className="rounded-lg bg-grid px-3 py-2 text-sm text-good">✓ Đã kết nối TikTok “{ttOk}”. Số liệu về sau lần đồng bộ kế tiếp.</p>}
       {ttErr && <p className="rounded-lg bg-warn-bg px-3 py-2 text-sm text-warn-ink">⛔ TikTok: {ttErr}</p>}
@@ -216,8 +155,8 @@ export default async function TeamPage({ searchParams }: PageProps<"/team">) {
                   <Tile label="Page theo dõi" value={teamCh.length} tone={teamCh.length ? undefined : "warn"}
                     hint={teamCh.length ? `FB ${byPlat("facebook")} · IG ${byPlat("instagram")} · TikTok ${byPlat("tiktok")}` : "Chưa chọn Page nào"} />
                   <Tile label="Tag Sapo" value={teamTags.length} hint="Số bán theo tag đơn hàng" />
-                  <Tile label="Lượt xem 30 ngày" value={statTile(statsP, "views")} tone="accent" hint="Tổng các Page của team · Page chưa kết nối: lượt xem các video có gắn mã SP" />
-                  <Tile label="SL bán 30 ngày" value={statTile(statsP, "sold")} tone="good" hint="Thuần (trừ hoàn) · Page + tag" />
+                  <Tile label="Lượt xem 30 ngày" value={statNum(stats.views)} tone="accent" hint="Tổng các Page của team · Page chưa kết nối: lượt xem các video có gắn mã SP" />
+                  <Tile label="SL bán 30 ngày" value={statNum(stats.sold)} tone="good" hint="Thuần (trừ hoàn) · Page + tag" />
                 </div>
               </section>
 

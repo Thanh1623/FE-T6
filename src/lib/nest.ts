@@ -12,6 +12,27 @@ export function nestModuleEnabled(module: string): boolean {
 }
 
 export const nestTasksEnabled = () => nestModuleEnabled("TASKS");
+export const nestSpuEnabled = () => nestModuleEnabled("SPU");
+export const nestKpiEnabled = () => nestModuleEnabled("KPI");
+export const nestTeamEnabled = () => nestModuleEnabled("TEAM");
+
+export function asQuery(sp: Record<string, unknown>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(sp)) {
+    if (typeof v === "string") out[k] = v;
+  }
+  return out;
+}
+
+export function nestQueryPath(path: string, query: Record<string, string>): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(query)) {
+    if (k === "check" || v === "") continue;
+    p.set(k, v);
+  }
+  const s = p.toString();
+  return s ? `${path}?${s}` : path;
+}
 
 export async function nestGet<T>(path: string): Promise<T> {
   const base = nestApiUrl();
@@ -28,4 +49,27 @@ export async function nestGet<T>(path: string): Promise<T> {
     throw new Error(text || `Nest ${res.status}`);
   }
   return res.json() as Promise<T>;
+}
+
+/** Stable JSON for Nest ↔ Next page-payload parity. */
+export function stableJson(value: unknown): string {
+  return JSON.stringify(value, (_, v: unknown) => {
+    if (v instanceof Set) return [...v].sort();
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      return Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)));
+    }
+    return v;
+  });
+}
+
+export async function comparePage<T>(path: string, local: T, via: string) {
+  if (!nestApiUrl()) {
+    return { ok: false as const, via, error: "Thiếu NEST_API_URL" };
+  }
+  try {
+    const remote = await nestGet<T>(path);
+    return { ok: stableJson(local) === stableJson(remote), via };
+  } catch (e) {
+    return { ok: false as const, via, error: e instanceof Error ? e.message : String(e) };
+  }
 }

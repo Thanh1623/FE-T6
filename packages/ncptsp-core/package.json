@@ -9,10 +9,13 @@
     "./sync/auth": "./dist/sync-auth.cjs",
     "./spu-summary": "./dist/spu-summary-bundle.cjs",
     "./videos": "./dist/videos-bundle.cjs",
-    "./tasks": "./dist/tasks-bundle.cjs"
+    "./tasks": "./dist/tasks-bundle.cjs",
+    "./spu": "./dist/spu-bundle.cjs",
+    "./kpi": "./dist/kpi-bundle.cjs",
+    "./team": "./dist/team-bundle.cjs"
   },
   "scripts": {
-    "build": "node build.mjs && node build-auth.mjs && node build-spu-summary.mjs && node build-videos.mjs && node build-tasks.mjs",
+    "build": "node build.mjs && node build-auth.mjs && node build-spu-summary.mjs && node build-videos.mjs && node build-tasks.mjs && node build-pages.mjs",
     "clean": "rm -rf dist"
   },
   "dependencies": {

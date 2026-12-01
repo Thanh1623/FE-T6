@@ -11,15 +11,13 @@ import DataFreshness from "@/components/kpi/DataFreshness";
 import VideoSyncPanel from "@/components/kpi/VideoSyncPanel";
 import YouTubePanel from "@/components/kpi/YouTubePanel";
 import { youtubeConfigured } from "@/lib/youtube/api";
-import { getTeams } from "@/lib/pipeline";
 import SystemLog from "@/components/kpi/SystemLog";
-import { loadFreshness } from "@/lib/data-freshness";
-import { COMMERCIAL_RULES_KEY, mergeCommercialRules } from "@/lib/commercial-eval";
-import { SPU_RULES_KEY, mergeSpuRules } from "@/lib/spu-rules";
 import ResultBadge from "@/components/rnd/ResultBadge";
 import { requireUser } from "@/lib/session";
-import { listTemplates } from "@/lib/kpi";
-import { sb } from "@/lib/supabase/admin";
+import { KPI_TABS, localKpiPage } from "@/lib/kpi-page";
+import {
+  asQuery, comparePage, nestGet, nestKpiEnabled, nestQueryPath, stableJson,
+} from "@/lib/nest";
 import type { AutoResult } from "@/lib/eval/rules";
 
 // Một mục cài đặt: thẻ có đầu (tên + mô tả ngắn) và thân; mọi mục dùng chung kiểu này cho gọn và đồng nhất
@@ -35,80 +33,28 @@ function Section({ title, hint, children, flush }: { title: string; hint?: React
   );
 }
 
-// Nhóm cài đặt (tab): mỗi lần chỉ hiện một nhóm
-const TABS = [
-  { id: "data", label: "Dữ liệu", desc: "Nhập file, đồng bộ API, độ mới" },
-  { id: "win", label: "Quy tắc Win", desc: "Điều kiện chấm Win mã test và SPU" },
-  { id: "classify", label: "Phân loại & đánh giá", desc: "Bán chạy / chậm, thương mại hoá" },
-  { id: "log", label: "Nhật ký", desc: "Lịch sử cập nhật dữ liệu (chỉ Quản lý)" },
-] as const;
-type TabId = (typeof TABS)[number]["id"];
+const TABS = KPI_TABS;
 
 // Cài đặt KPI đánh giá Win. Mọi mã sản phẩm có video gắn hashtag được hệ thống tự chấm theo 2 bộ KPI mặc định:
 //   đạt KPI Bán hàng → WIN · chỉ đạt KPI Traffic → WIN TRAFFIC · hết cửa sổ test mà chưa đạt → FAIL
 // Server action nhập file (tồn kho / ảnh sản phẩm…) ghi vài chục nghìn dòng: cho chạy tối đa 60 giây (mặc định 10 giây của gói thấp có thể không đủ)
 export const maxDuration = 300;
 
-// Đếm nhanh SPU còn tồn kho nhưng chưa có ảnh mà không phải kéo toàn bộ video posts và catalog
-async function countInStockNoImage(): Promise<number> {
-  try {
-    const [{ data: stock }, { data: imgs }, { data: cat }] = await Promise.all([
-      sb.sales().from("inventory_stock").select("code").gt("stock", 0),
-      sb.sales().from("spu_images").select("code").not("image_url", "is", null),
-      sb.sales().from("catalog").select("code").not("image_url", "is", null),
-    ]);
-    const hasImg = new Set([
-      ...(imgs ?? []).map((r) => String(r.code).toUpperCase().split("-")[0]),
-      ...(cat ?? []).map((r) => String(r.code).toUpperCase().split("-")[0]),
-    ]);
-    const inStock = new Set((stock ?? []).map((r) => String(r.code).toUpperCase().split("-")[0]));
-    let count = 0;
-    for (const c of inStock) if (!hasImg.has(c)) count++;
-    return count;
-  } catch {
-    return 0;
-  }
-}
-
 export default async function KpiPage({ searchParams }: PageProps<"/kpi">) {
   const user = await requireUser(["admin", "rnd"]);
   const sp = await searchParams;
-  const isAdmin = user.role === "admin";
-  const tabs = TABS.filter((x) => x.id !== "log" || isAdmin);   // nhật ký chỉ Quản lý xem
-  const tab: TabId = tabs.some((x) => x.id === sp.tab) ? (sp.tab as TabId) : "data";
-  const [templates, { data: setting }, { data: evals }, { data: spuSetting }, { data: comSetting }, imgStat, { data: splitRows }, fresh, recFirst, recLast, noImage] = await Promise.all([
-    listTemplates(isAdmin),
-    sb.core().from("settings").select("value").eq("key", "evaluation").maybeSingle(),
-    sb.rnd().from("evaluations").select("result"),
-    sb.core().from("settings").select("value").eq("key", SPU_RULES_KEY).maybeSingle(),
-    sb.core().from("settings").select("value").eq("key", COMMERCIAL_RULES_KEY).maybeSingle(),
-    sb.sales().from("spu_images").select("updated_at", { count: "exact" }).order("updated_at", { ascending: false }).limit(1),   // số SPU đã có ảnh nhập từ file (lỗi = chưa chạy migration 049)
-    sb.sales().from("sku_spu_overrides").select("sku, spu_code"),   // SPU đã tách do đặt trùng mã (migration 050; lỗi = chưa có)
-    loadFreshness(),                                                  // độ mới của các bộ dữ liệu nhập từ file
-    sb.sales().from("stock_receipts").select("received_on", { count: "exact" }).order("received_on", { ascending: true }).limit(1),   // lô nhập kho (migration 055; lỗi = chưa có)
-    sb.sales().from("stock_receipts").select("received_on").order("received_on", { ascending: false }).limit(1),
-    countInStockNoImage(),                                            // đếm SPU còn hàng chưa có ảnh (nhẹ hơn loadSpuRows ~10 lần)
-  ]);
-  // Kênh YouTube (chỉ cần ở nhóm Dữ liệu)
-  const ytRows = tab === "data" ? await (async () => {
-    const [{ data: yt }, teams] = await Promise.all([
-      sb.social().from("channels").select("id, name, followers_count, last_synced_at, team_id").eq("platform", "youtube").eq("is_active", true).order("name"),
-      getTeams(true),
-    ]);
-    const teamName = new Map(teams.map((t) => [t.id, t.name]));
-    return (yt ?? []).map((c) => ({ id: String(c.id), name: String(c.name), followers: c.followers_count === null ? null : Number(c.followers_count), lastSyncedAt: (c.last_synced_at as string | null) ?? null, teamName: c.team_id ? teamName.get(c.team_id as string) ?? null : null }));
-  })() : [];
-  const splitMap = new Map<string, number>();
-  for (const r of splitRows ?? []) splitMap.set(String(r.spu_code), (splitMap.get(String(r.spu_code)) ?? 0) + 1);
-  const splits = [...splitMap].sort(([a], [b]) => a.localeCompare(b)).map(([newCode, skus]) => ({ code: newCode.slice(0, -1), newCode, skus }));
-  const windowDays = Number((setting?.value as { window_days?: number } | null)?.window_days ?? 14);
+  const qsp = asQuery(sp as Record<string, unknown>);
+  const path = nestQueryPath("/kpi", qsp);
+  const data = nestKpiEnabled()
+    ? await nestGet<Awaited<ReturnType<typeof localKpiPage>>>(path)
+    : await localKpiPage(user, qsp);
+  const parity = qsp.check !== "2" ? null : nestKpiEnabled()
+    ? { ok: stableJson(await localKpiPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
+    : await comparePage(path, data, "local");
+  const { isAdmin, tab, templates, windowDays, evalCounts: counts, spuRules, spuCustom: custom, winCustom, commercialRules, commercialCustom, fresh, noImage, images, splits, receipts, youtube: ytRows, log } = data;
+  const tabs = TABS.filter((x) => x.id !== "log" || isAdmin);
   const defaultOf = (goal: string) => templates.find((t) => t.goal_code === goal && t.is_default && t.is_active) ?? null;
-  const counts: Record<string, number> = {};
-  for (const e of evals ?? []) counts[e.result as string] = (counts[e.result as string] ?? 0) + 1;
   const order: AutoResult[] = ["win", "win_traffic", "testing", "fail"];
-
-  const spuRules = mergeSpuRules(spuSetting?.value);
-  const custom = !!spuSetting?.value;
   return (
     <div className="mx-auto flex max-w-[1400px] flex-col gap-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
@@ -118,6 +64,12 @@ export default async function KpiPage({ searchParams }: PageProps<"/kpi">) {
         </div>
         <WindowForm days={windowDays} canEdit={isAdmin} />
       </header>
+
+      {parity && (
+        <pre className={`overflow-auto rounded-lg p-3 text-xs ${parity.ok ? "bg-grid" : "bg-bad/10 text-bad"}`}>
+          {JSON.stringify(parity, null, 2)}
+        </pre>
+      )}
 
       {/* Chọn nhóm cài đặt */}
       <nav aria-label="Nhóm cài đặt" className="flex gap-1 overflow-x-auto border-b border-line">
@@ -139,7 +91,7 @@ export default async function KpiPage({ searchParams }: PageProps<"/kpi">) {
               extra={{ images: noImage ? `${noImage.toLocaleString("vi-VN")} SPU còn hàng chưa có ảnh — nên cập nhật file sản phẩm` : null }} />
           </Section>
           <Section title="Ảnh sản phẩm" hint="Hiện ở Theo dõi đẩy hàng, Dashboard và Bài đăng">
-            <ProductImageImport count={imgStat.error ? null : imgStat.count ?? 0} updatedAt={(imgStat.data?.[0]?.updated_at as string | undefined) ?? null} splits={splits} />
+            <ProductImageImport count={images.count} updatedAt={images.updatedAt} splits={splits} />
           </Section>
           <div className="grid gap-5 xl:grid-cols-2">
             <Section title="Video từ API" hint="Nguồn số video, lượt xem">
@@ -149,8 +101,8 @@ export default async function KpiPage({ searchParams }: PageProps<"/kpi">) {
               <YouTubePanel configured={youtubeConfigured()} channels={ytRows} />
             </Section>
             <Section title="Đơn nhập hàng" hint="Tính cột “Thời gian tồn”">
-              <ReceiptImport count={recFirst.error ? null : recFirst.count ?? 0} lastAt={fresh.receipts.lastAt}
-                from={(recFirst.data?.[0]?.received_on as string | undefined) ?? null} to={(recLast.data?.[0]?.received_on as string | undefined) ?? null} />
+              <ReceiptImport count={receipts.count} lastAt={fresh.receipts.lastAt}
+                from={receipts.from} to={receipts.to} />
             </Section>
           </div>
           {isAdmin && (
@@ -184,14 +136,14 @@ export default async function KpiPage({ searchParams }: PageProps<"/kpi">) {
             </div>
           </div>
           <Section title="Quy tắc Win" hint="Dùng chung: Dashboard S2–S4 và nút Win / Ngôi sao ở Theo dõi đẩy hàng">
-            <WinRulesForm rules={spuRules.win} canEdit={isAdmin} custom={!!(spuSetting?.value as { win?: unknown } | null)?.win} />
+            <WinRulesForm rules={spuRules.win} canEdit={isAdmin} custom={winCustom} />
           </Section>
         </div>
       )}
 
       {tab === "log" && (
         <Section title="Nhật ký hệ thống" hint="Nhập file, đồng bộ, đổi cài đặt · tự xoá sau 180 ngày">
-          <SystemLog kind={typeof sp.kind === "string" ? sp.kind : ""} page={Math.max(1, Math.floor(Number(typeof sp.page === "string" ? sp.page : "1")) || 1)} />
+          {log && <SystemLog log={log} />}
         </Section>
       )}
 
@@ -201,7 +153,7 @@ export default async function KpiPage({ searchParams }: PageProps<"/kpi">) {
             <StockRulesForm rules={spuRules} canEdit={isAdmin} custom={custom} />
           </Section>
           <Section title="Đánh giá thương mại hoá" hint="Chỉ áp dụng cho mẫu mới trong quy trình R&D">
-            <CommercialRulesForm rules={mergeCommercialRules(comSetting?.value)} canEdit={isAdmin} custom={!!comSetting?.value} />
+            <CommercialRulesForm rules={commercialRules} canEdit={isAdmin} custom={commercialCustom} />
           </Section>
         </div>
       )}

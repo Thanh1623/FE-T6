@@ -7,29 +7,24 @@ import SalesImport from "./SalesImport";
 import InfoTip from "@/components/InfoTip";
 import { requireUser } from "@/lib/session";
 import SpuDrawer from "./SpuDrawer";
-import { VIEW_FILTERS, type DrawerMode, type ViewFilter } from "./drawer-filters";
-import { loadSpuRules } from "@/lib/spu-rules";
-import { daysBetween, fmtDate, fmtInt, parseFilters, todayVN } from "@/lib/data";
-import { getTeams } from "@/lib/pipeline";
-import {
-  ACTION_LABEL, GROUPS, STATUS_FILTERS, type StatusFilter,
-} from "@/lib/spu-tracking";
-import { querySpu, resolveOpenView, type SpuQuery } from "@/lib/spu-query";
-import { loadRollingWinByMarket } from "@/lib/spu-winflags";
-import { MARKET_OPTIONS, loadChannelMarkets, parseMarket } from "@/lib/channel-market";
+import { VIEW_FILTERS } from "./drawer-filters";
+import { fmtDate, fmtInt, todayVN } from "@/lib/data";
+import { ACTION_LABEL, GROUPS, STATUS_FILTERS } from "@/lib/spu-tracking";
+import { MARKET_OPTIONS } from "@/lib/channel-market";
 import ZoomThumb, { ZoomViewer } from "./ZoomThumb";
-import { getAccounts } from "@/lib/data";
-import { loadFreshness } from "@/lib/data-freshness";
 import CountSpark from "@/components/CountSpark";
-import { loadSpuStatsHistory, recordSpuStats, type SpuStatKey, type SpuStats } from "@/lib/spu-stats-history";
+import { recordSpuStats, type SpuStatKey, type SpuStats } from "@/lib/spu-stats-history";
+import { localSpuPage, SPU_PAGE_SIZE } from "@/lib/spu-page";
+import {
+  asQuery, comparePage, nestGet, nestQueryPath, nestSpuEnabled, stableJson,
+} from "@/lib/nest";
 import { after } from "next/server";
 
 // Theo dõi hiệu quả SPU: tồn kho × video đã đăng × lượt xem × lượng bán — dữ liệu thật: tồn kho nhập từ file Sapo, số bán, bài đăng gắn mã SPU (lib/spu-data.ts).
-const PAGE_SIZE = 50;
+const PAGE_SIZE = SPU_PAGE_SIZE;
 const SORTS = { stock: "Tồn", available: "Có thể bán", incoming: "Hàng đang về", age: "Thời gian tồn", sold: "Bán", videos: "Video", teams: "Số team đăng", views: "View", views3: "View 3N" } as const;
 type SortKey = keyof typeof SORTS;
 const GROUP_ICON: Record<string, string> = { "Nhẫn": "💍", "Dây chuyền": "📿", "Lắc tay": "⛓️", "Bông tai": "✨", "Kiềng": "🔗", "Mặt dây": "💎", "Vòng tay": "⭕", "Set": "🎁", "Khác": "📦" };
-const norm = (t: string) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
 
 function Card({ label, value, sub, tone, info, children, spark }: { label: string; value: React.ReactNode; sub?: React.ReactNode; tone?: string; info?: string; children?: React.ReactNode; spark?: React.ReactNode }) {
   return (
@@ -59,34 +54,21 @@ export const maxDuration = 60;
 export default async function SpuTrackingPage({ searchParams }: PageProps<"/spu">) {
   const user = await requireUser(["admin", "rnd", "media"]);
   const sp = await searchParams;
-  const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
-  // Khoảng ngày + team: bộ lọc dùng chung FilterBar (7/30/90 ngày, tháng này / trước, tuỳ chọn từ–đến; chọn nhiều team)
-  const f = parseFilters(sp);
-  const days = Math.max(1, daysBetween(f.from, f.to));
-  const endAge = Math.max(0, daysBetween(f.to, todayVN()) - 1);   // kỳ kết thúc cách hôm nay bao nhiêu ngày
-  const [teamList, R, fresh, history] = await Promise.all([getTeams(true), loadSpuRules(), loadFreshness(), loadSpuStatsHistory()]);
-  const teamNames = teamList.filter((t) => f.teams.includes(t.id)).map((t) => t.name);   // video ghi team theo tên
-  const group = (GROUPS as readonly string[]).includes(one("group")) ? one("group") : "";
-  const q = one("q").trim();
-  const status = (STATUS_FILTERS.some((s) => s.id === one("status")) ? one("status") : "all") as StatusFilter;
-  const dv = (VIEW_FILTERS.some(([k]) => k === one("dv")) ? one("dv") : "all") as ViewFilter, dt = one("dt") || null;
-  const spuOpen = one("spu"), mode = (["views", "team"].includes(one("mode")) ? one("mode") : "new") as DrawerMode;
-  const sort = (one("sort") in SORTS ? one("sort") : "stock") as SortKey;
-  const dir = one("dir") === "asc" ? "asc" : "desc";
-  const wantPage = Math.max(1, Math.floor(Number(one("page"))) || 1);
-  const words = norm(q).split(/\s+/).filter(Boolean);
-  // MỘT truy vấn trả về mọi thứ trang cần: đường nhanh = hàm SQL đọc bảng tổng hợp; đường cũ = tính trực tiếp (lib/spu-query.ts, tài liệu docs/KIEN-TRUC-TONG-HOP-SPU.md)
-  // QUY TẮC WIN duy nhất (trang KPI), CUỐN CHIẾU: Win Traffic = lượt xem + bình luận tăng thêm trong N ngày gần nhất, Win Đơn hàng = bán trong M ngày gần nhất — KHÔNG phụ thuộc kỳ lọc; lọc team thì chỉ tính video và số bán của các Page của team
-  const teamIds = f.teams.filter((id) => teamList.some((t) => t.id === id));
-  const pageIds = teamIds.length ? (await getAccounts()).filter((a) => a.team_id && teamIds.includes(a.team_id)).map((a) => a.id) : null;
-  // Thị trường (Tất cả / Trong nước / Nước ngoài): Win Traffic chấm RIÊNG từng thị trường; "Tất cả" = đạt ở ÍT NHẤT MỘT thị trường (lib/spu-winflags: loadRollingWinByMarket)
-  const market = parseMarket(one("market"));   // mặc định Trong nước
-  const [accountsAll, markets] = await Promise.all([getAccounts(), loadChannelMarkets()]);
-  const winFlags = await loadRollingWinByMarket({ pageIds, poolIds: accountsAll.map((a) => a.id), markets, market, channels: [], rules: R.win });
-  const query0: SpuQuery = { today: todayVN(), days, endAge, teams: teamNames, wh: one("wh"), group, words, status, sort, dir, page: wantPage, pageSize: PAGE_SIZE, market, rules: R, win: winFlags };
-  const res = await querySpu(query0);
+  const qsp = asQuery(sp as Record<string, unknown>);
+  const path = nestQueryPath("/spu", qsp);
+  const data = nestSpuEnabled()
+    ? await nestGet<Awaited<ReturnType<typeof localSpuPage>>>(path)
+    : await localSpuPage(user, qsp);
+  const parity = qsp.check !== "2" ? null : nestSpuEnabled()
+    ? { ok: stableJson(await localSpuPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
+    : await comparePage(path, data, "local");
+  const f = data.filters, days = data.days, endAge = data.endAge, teamList = data.teamList, R = data.rules;
+  const teamNames = data.teamNames, group = data.group, q = data.q, status = data.status, dv = data.dv, dt = data.dt;
+  const mode = data.mode, sort = data.sort, dir = data.dir, market = data.market;
+  const res = data.result, openView = data.openView, defaultTeam = data.defaultTeam, winFlags = { meta: data.winMeta };
   const { warehouses, wh, meta, rows, totals, page, pages } = res;
   const allRowsCount = res.spus;
+  const history = data.history, fresh = data.fresh;
   const query = new URLSearchParams(Object.entries(sp).filter(([, v]) => typeof v === "string") as [string, string][]).toString();
   const href = (over: Record<string, string | null>) => {
     const p = new URLSearchParams(query);
@@ -100,7 +82,7 @@ export default async function SpuTrackingPage({ searchParams }: PageProps<"/spu"
   const cTotal = res.cards.active, cStock = res.cards.instock, cSlow = res.cards.slow, cBad = res.cards.bad, cHot = res.cards.hot, cNormal = res.cards.normal;
 
   // Xu hướng cạnh thẻ: lịch sử số SPU toàn công ty theo ngày; không lọc kho / nhóm / tìm kiếm thì cũng ghi số hôm nay (và dùng số trực tiếp làm điểm cuối)
-  const unfiltered = !wh && !group && !words.length;
+  const unfiltered = !wh && !group && !q;
   const live: SpuStats = { active: cTotal.all, inStock: cStock.all, hot: cHot.all, normal: cNormal.all, slow: cSlow.all, bad: cBad.all };
   if (unfiltered && allRowsCount) after(() => recordSpuStats(live));
   const series = (k: SpuStatKey) => {
@@ -119,10 +101,6 @@ export default async function SpuTrackingPage({ searchParams }: PageProps<"/spu"
     if (drawerTeam) p.set("team", drawerTeam); else if (f.teams.length) p.set("team", f.teams.join(","));
     return `/posts?${p}`;
   };
-  // Ngăn video mặc định lọc đúng team đang chọn ở trang (chọn "Tất cả" trong ngăn thì ghi dt=all) để số video / số team khớp với bảng
-  const defaultTeam = teamNames.length === 1 ? teamNames[0] : null;
-  const openView = spuOpen ? await resolveOpenView(spuOpen, query0, res) : null;   // ngăn video: tìm trong cả phạm vi đang lọc, không chỉ trang hiện tại
-
   const th = "sticky top-0 z-10 whitespace-nowrap bg-grid px-2 py-2.5 text-left text-xs font-semibold text-ink-1";   // tiêu đề bảng dính mép trên màn hình khi cuộn (cần khung bảng không phải vùng cuộn, xem bên dưới)
   const sortTh = (k: SortKey, label: string, info?: string, align = "right") => {
     const on = sort === k;
@@ -164,6 +142,12 @@ export default async function SpuTrackingPage({ searchParams }: PageProps<"/spu"
           {(user.role === "admin" || user.role === "rnd") && <><InventoryImport /><SalesImport /></>}
         </div>
       </header>
+
+      {parity && (
+        <pre className={`overflow-auto rounded-lg p-3 text-xs ${parity.ok ? "bg-grid" : "bg-bad/10 text-bad"}`}>
+          {JSON.stringify(parity, null, 2)}
+        </pre>
+      )}
 
       {allRowsCount === 0 && (
         <div className="rounded-lg border border-dashed border-line bg-surface p-5 text-sm text-ink-2">

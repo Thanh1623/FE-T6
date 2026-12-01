@@ -8,6 +8,9 @@ const FILES = [
   "spu-summary-bundle.cjs",
   "videos-bundle.cjs",
   "tasks-bundle.cjs",
+  "spu-bundle.cjs",
+  "kpi-bundle.cjs",
+  "team-bundle.cjs",
 ];
 
 const here = path.dirname(fileURLToPath(import.meta.url));

@@ -1,20 +1,14 @@
 import Link from "next/link";
-import { sb } from "@/lib/supabase/admin";
 import { LOG_KINDS } from "@/lib/system-log";
+import { KPI_LOG_SIZE, type KpiLogPayload } from "@/lib/kpi-page";
 
-// Nhật ký hệ thống (Cài đặt → Nhật ký, chỉ Quản lý): các thao tác cập nhật dữ liệu — nhập file, đồng bộ, đổi cài đặt — mới nhất ở trên. Ghi bởi lib/system-log.ts (migration 073).
-const SIZE = 50;
 const when = (iso: string) => new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(new Date(iso));
-type Row = { id: number; at: string; kind: string; ok: boolean; summary: string; detail: Record<string, unknown> | null; actor_name: string | null; source: string };
 
-export default async function SystemLog({ kind, page }: { kind: string; page: number }) {
-  let q = sb.core().from("system_logs").select("id, at, kind, ok, summary, detail, actor_name, source", { count: "exact" }).order("at", { ascending: false }).range((page - 1) * SIZE, page * SIZE - 1);
-  if (kind) q = q.eq("kind", kind);
-  const { data, count, error } = await q;
+export default function SystemLog({ log }: { log: KpiLogPayload }) {
+  const { kind, page, rows, count, pages, error } = log;
   if (error) {
     return <p className="text-sm text-ink-2">Chưa có nhật ký: chạy tay <code>073_system_logs.sql</code> (thư mục supabase/migrations) trong Supabase SQL Editor rồi tải lại trang.</p>;
   }
-  const rows = (data ?? []) as Row[], pages = Math.max(1, Math.ceil((count ?? 0) / SIZE));
   const href = (p: number, k = kind) => `/kpi?tab=log${k ? `&kind=${k}` : ""}${p > 1 ? `&page=${p}` : ""}`;
   return (
     <div className="flex flex-col gap-3">
@@ -50,7 +44,7 @@ export default async function SystemLog({ kind, page }: { kind: string; page: nu
       )}
       {pages > 1 && (
         <nav className="flex items-center justify-between text-xs text-ink-2" aria-label="Phân trang">
-          <span>{((page - 1) * SIZE + 1).toLocaleString("vi-VN")}–{Math.min(page * SIZE, count ?? 0).toLocaleString("vi-VN")} / {(count ?? 0).toLocaleString("vi-VN")}</span>
+          <span>{((page - 1) * KPI_LOG_SIZE + 1).toLocaleString("vi-VN")}–{Math.min(page * KPI_LOG_SIZE, count ?? 0).toLocaleString("vi-VN")} / {(count ?? 0).toLocaleString("vi-VN")}</span>
           <span className="flex items-center gap-1">
             {page > 1 && <Link href={href(page - 1)} className="rounded-md border border-line px-3 py-1 hover:bg-grid">‹ Trước</Link>}
             <span className="px-2 tabular-nums">Trang <b className="text-ink-1">{page}</b> / {pages}</span>

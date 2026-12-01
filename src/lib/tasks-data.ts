@@ -1,6 +1,6 @@
 import "server-only";
 import { myQueue, type QueueEntry } from "@/lib/pipeline";
-import { nestApiUrl, nestGet, nestTasksEnabled } from "@/lib/nest";
+import { comparePage, nestGet, nestTasksEnabled, stableJson } from "@/lib/nest";
 import type { CurrentUser } from "@/lib/session";
 
 export type TaskQueueGroup = { title: string; items: QueueEntry[]; passive?: boolean };
@@ -22,29 +22,10 @@ export async function loadTasks(user: CurrentUser): Promise<TasksPayload> {
 
 export async function compareTasks(user: CurrentUser) {
   const local = await localTasks(user);
-  if (!nestApiUrl()) {
-    return { ok: false as const, via: nestTasksEnabled() ? "nest-flag" : "local", error: "Thiếu NEST_API_URL" };
-  }
-  try {
-    const remote = await nestGet<TasksPayload>("/tasks");
-    const ok = stableJson(local) === stableJson(remote);
-    return {
-      ok,
-      via: nestTasksEnabled() ? "nest-flag" : "local",
-      local: { total: local.total, groups: local.groups.length },
-      nest: { total: remote.total, groups: remote.groups.length },
-    };
-  } catch (e) {
-    return { ok: false as const, via: nestTasksEnabled() ? "nest-flag" : "local", error: e instanceof Error ? e.message : String(e) };
-  }
+  const via = nestTasksEnabled() ? "nest-flag" : "local";
+  const compared = await comparePage("/tasks", local, via);
+  if (!compared.ok) return compared;
+  return { ...compared, local: { total: local.total, groups: local.groups.length } };
 }
 
-/** Stable JSON for Nest ↔ `myQueue` parity (`/tasks?check=1`). */
-export function stableJson(value: unknown): string {
-  return JSON.stringify(value, (_, v: unknown) => {
-    if (v && typeof v === "object" && !Array.isArray(v)) {
-      return Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)));
-    }
-    return v;
-  });
-}
+export { stableJson };
