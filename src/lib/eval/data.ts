@@ -103,9 +103,13 @@ export async function getEvaluation(code: string) {
 
 export async function getEvaluationsByProduct(ids: string[]) {
   if (!ids.length) return {} as Record<string, Evaluation>;
-  const { data, error } = await sb.rnd().from("evaluations").select("*").in("product_id", ids);
-  if (error) throw error;
-  return Object.fromEntries((data as Evaluation[]).map((e) => [e.product_id!, e]));
+  const rows: Evaluation[] = [];
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data, error } = await sb.rnd().from("evaluations").select("*").in("product_id", ids.slice(i, i + 200));
+    if (error) throw error;
+    rows.push(...(data as Evaluation[]));
+  }
+  return Object.fromEntries(rows.map((e) => [e.product_id!, e]));
 }
 
 // ---------- Tổng hợp cho dashboard ----------

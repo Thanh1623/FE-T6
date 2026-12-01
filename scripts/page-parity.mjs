@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 /**
- * Phase 6 DoD: so JSON localSpu/Kpi/TeamPage (bundle) ↔ GET /api/{spu|kpi|team}.
+ * Phase 6–7 DoD: so JSON loader (bundle) ↔ GET /api/...
  * Cần Nest :3001 và env Supabase (cùng file Next).
  *
- *   pnpm run spu:parity
- *   pnpm run kpi:parity
- *   pnpm run team:parity
+ *   pnpm run spu:parity | kpi:parity | team:parity
+ *   pnpm run qlhn:parity | phase7:parity
  */
 import { createClient } from "@supabase/supabase-js";
 import { createRequire } from "node:module";
@@ -13,6 +12,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const moduleName = process.argv[2];
+const anyAuth = () => true;
 const SPECS = {
   spu: {
     bundle: "spu-bundle.cjs",
@@ -48,11 +48,117 @@ const SPECS = {
       ["members", { tab: "members" }],
     ],
   },
+  qlhn: {
+    bundle: "qlhn-bundle.cjs",
+    exportName: "localQlhnPage",
+    path: "/qlhn",
+    allow: (u) => u.role === "admin" || !!(u.is_team_lead && u.team_id),
+    cases: [
+      ["tháng này", {}],
+      ["loại vốn", { loai: "1" }],
+    ],
+  },
+  "rnd-stats": {
+    bundle: "rnd-bundle.cjs",
+    exportName: "localRndStatsPage",
+    path: "/rnd/stats",
+    allow: ["admin", "rnd"],
+    cases: [["mặc định", {}]],
+  },
+  "rnd-test-codes": {
+    bundle: "rnd-bundle.cjs",
+    exportName: "localRndTestCodesPage",
+    path: "/rnd/test-codes",
+    allow: ["admin", "rnd", "media"],
+    cases: [["mặc định", {}]],
+  },
+  "rnd-settings": {
+    bundle: "rnd-bundle.cjs",
+    exportName: "localRndSettingsPage",
+    path: "/rnd/settings",
+    allow: ["admin", "rnd"],
+    cases: [["mặc định", {}]],
+  },
+  "rnd-new": {
+    bundle: "rnd-bundle.cjs",
+    exportName: "localRndNewPage",
+    path: "/rnd/new",
+    allow: ["admin", "rnd"],
+    cases: [["mặc định", {}]],
+  },
+  "rnd-library": {
+    bundle: "rnd-library-bundle.cjs",
+    exportName: "localRndLibraryPage",
+    path: "/rnd-library",
+    allow: ["admin", "rnd", "media"],
+    cases: [["mặc định", {}]],
+  },
+  "sample-push": {
+    bundle: "sample-push-bundle.cjs",
+    exportName: "localSamplePushPage",
+    path: "/sample-push",
+    allow: anyAuth,
+    cases: [
+      ["pending", {}],
+      ["done", { tab: "done" }],
+    ],
+  },
+  "sample-push-overview": {
+    bundle: "sample-push-bundle.cjs",
+    exportName: "localSamplePushOverviewPage",
+    path: "/sample-push/overview",
+    allow: ["admin"],
+    cases: [
+      ["mặc định", {}],
+      ["chưa lên", { ch: "none" }],
+    ],
+  },
+  "rnd-dashboard": {
+    bundle: "rnd-bundle.cjs",
+    exportName: "localRndDashboardPage",
+    path: "/rnd/dashboard",
+    allow: anyAuth,
+    cases: [
+      ["overview", {}],
+      ["test", { view: "test" }],
+    ],
+  },
+  "rnd-milestone": {
+    bundle: "rnd-bundle.cjs",
+    exportName: "localRndMilestonePage",
+    path: "/rnd/milestone",
+    allow: anyAuth,
+    cases: [["p0", { stage: "p0" }]],
+  },
+  "rnd-kanban": {
+    bundle: "rnd-bundle.cjs",
+    exportName: "localRndKanbanPage",
+    path: "/rnd/kanban",
+    allow: ["admin", "rnd", "design3d"],
+    cases: [
+      ["board", {}],
+      ["killed", { view: "killed" }],
+    ],
+  },
+  "rnd-workspace": {
+    bundle: "rnd-bundle.cjs",
+    exportName: "localRndWorkspacePage",
+    path: "/rnd/workspace",
+    allow: anyAuth,
+    cases: [["collection", { keys: "collection" }]],
+  },
+  "rnd-detail": {
+    bundle: "rnd-bundle.cjs",
+    exportName: "localRndDetailPage",
+    path: "/rnd/detail",
+    allow: anyAuth,
+    cases: [["không có", { id: "00000000-0000-4000-8000-000000000000" }]],
+  },
 };
 
 const spec = SPECS[moduleName];
 if (!spec) {
-  console.error("Dùng: node scripts/page-parity.mjs spu|kpi|team");
+  console.error("Dùng: node scripts/page-parity.mjs " + Object.keys(SPECS).join("|"));
   process.exit(1);
 }
 
@@ -71,8 +177,26 @@ if (!url || !anon || !secret) {
   process.exit(1);
 }
 
+function parityScrub(value) {
+  if (typeof value === "string") {
+    if (/token=|X-Amz-|\/object\/sign\//.test(value)) return "[signed]";
+    if (/\/authenticated\/s--/.test(value)) return value.replace(/s--[A-Za-z0-9_-]+--/g, "s--[signed]--");
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(parityScrub);
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (k === "at" && typeof v === "number") continue;
+      out[k] = parityScrub(v);
+    }
+    return out;
+  }
+  return value;
+}
+
 function stableJson(value) {
-  return JSON.stringify(value, (_, v) => {
+  return JSON.stringify(parityScrub(value), (_, v) => {
     if (v instanceof Set) return [...v].sort();
     if (v && typeof v === "object" && !Array.isArray(v)) {
       return Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)));
@@ -86,16 +210,60 @@ function wire(value) {
   return JSON.parse(JSON.stringify(value, (_, v) => (v instanceof Set ? [...v].sort() : v)));
 }
 
+function firstDiff(a, b, p = "$") {
+  if (a === b) return null;
+  if (typeof a !== typeof b) return `${p} type ${typeof a} vs ${typeof b}`;
+  if (a && b && typeof a === "object") {
+    const ka = Object.keys(a), kb = Object.keys(b);
+    for (const k of ka) {
+      if (!(k in b)) return `${p}.${k} thiếu bên Nest`;
+      const d = firstDiff(a[k], b[k], `${p}.${k}`);
+      if (d) return d;
+    }
+    for (const k of kb) if (!(k in a)) return `${p}.${k} thừa bên Nest`;
+    return null;
+  }
+  return `${p} ${JSON.stringify(a).slice(0, 100)} vs ${JSON.stringify(b).slice(0, 100)}`;
+}
+
+function errText(e) {
+  if (!e) return "";
+  if (typeof e === "string") return e;
+  if (e instanceof Error) return e.message;
+  if (typeof e === "object") {
+    const o = e;
+    return `${o.code ?? ""} ${o.message ?? JSON.stringify(e)}`.trim();
+  }
+  return String(e);
+}
+
+function isTimeout(e) {
+  return /57014|statement timeout|canceling statement/i.test(errText(e));
+}
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
 function brief(payload) {
-  const r = payload?.result;
+  if (!payload || typeof payload !== "object") return payload;
+  const r = payload.result;
   return {
+    keys: Object.keys(payload).slice(0, 24),
+    empty: payload.empty,
+    missing: payload.missing,
+    view: payload.view,
+    tab: payload.tab,
     source: r?.source,
-    refreshedAt: r?.refreshedAt ?? null,
-    total: r?.total,
-    rows: Array.isArray(r?.rows) ? r.rows.length : undefined,
-    tab: payload?.tab,
-    winMeta: payload?.winMeta,
+    total: r?.total ?? payload.total,
+    winMeta: payload.winMeta,
   };
+}
+
+function isAllowed(user) {
+  const a = spec.allow;
+  if (typeof a === "function") return a(user);
+  return a.includes(user.role);
 }
 
 function toUser(p) {
@@ -158,13 +326,20 @@ if (picked.length < 2) {
   process.exit(1);
 }
 
+if (moduleName === "rnd-detail") {
+  const { data: prod } = await admin.schema("rnd").from("products").select("id").limit(1).maybeSingle();
+  spec.cases = prod?.id
+    ? [["một mẫu", { id: prod.id }], ["không có", { id: "00000000-0000-4000-8000-000000000000" }]]
+    : [["không có", { id: "00000000-0000-4000-8000-000000000000" }]];
+}
+
 let failed = 0;
 let compared = 0;
 let warmed = false;
 for (const row of picked) {
   const user = toUser(row);
   const label = `${user.role} <${user.email}>`;
-  const allowed = spec.allow.includes(user.role);
+  const allowed = isAllowed(user);
   try {
     const token = await accessToken(admin, user.email);
     const me = await nestGet(token, "/me");
@@ -189,25 +364,63 @@ for (const row of picked) {
     }
     for (const [name, query] of spec.cases) {
       const path = nestPath(query);
-      let remote = await nestGet(token, path);
-      if (remote.status !== 200) {
-        console.error(`FAIL ${label} ${name} GET ${path}`, remote.status, remote.body?.message ?? remote.body);
-        failed += 1;
-        continue;
-      }
-      let local = wire(await localPage(user, query));
-      compared += 1;
-      if (stableJson(local) !== stableJson(remote.body)) {
-        // ponytail: first hit after idle can fall back sql→legacy; retry once
-        remote = await nestGet(token, path);
-        local = wire(await localPage(user, query));
-        if (remote.status !== 200 || stableJson(local) !== stableJson(remote.body)) {
-          console.error(`FAIL ${label} ${name} JSON lệch`, JSON.stringify({ local: brief(local), nest: brief(remote.body) }));
+      const tries = 3;
+      let done = false;
+      for (let i = 0; i < tries && !done; i++) {
+        try {
+          const remote = await nestGet(token, path);
+          const local = wire(await localPage(user, query));
+          if (remote.status === 404 && local?.notFound === true) {
+            compared += 1;
+            console.log(`OK ${label}  ${name} 404`);
+            done = true;
+            break;
+          }
+          const nestTimeout = remote.status >= 500 && isTimeout(JSON.stringify(remote.body ?? ""));
+          if (nestTimeout && i < tries - 1) {
+            console.warn(`retry ${label} ${name} Nest timeout`);
+            await sleep(2000 * (i + 1));
+            continue;
+          }
+          if (remote.status !== 200) {
+            console.error(`FAIL ${label} ${name} GET ${path}`, remote.status, remote.body?.message ?? remote.body);
+            failed += 1;
+            done = true;
+            break;
+          }
+          if (stableJson(local) === stableJson(remote.body)) {
+            compared += 1;
+            console.log(`OK ${label}  ${name}`);
+            done = true;
+            break;
+          }
+          if (i < tries - 1) {
+            let hint = "";
+            try {
+              hint = firstDiff(JSON.parse(stableJson(local)), JSON.parse(stableJson(remote.body))) ?? "";
+            } catch { /* ignore */ }
+            console.warn(`retry ${label} ${name} JSON lệch ${hint}`);
+            await sleep(1500);
+            continue;
+          }
+          let hint = "";
+          try {
+            hint = firstDiff(JSON.parse(stableJson(local)), JSON.parse(stableJson(remote.body))) ?? "";
+          } catch { /* ignore */ }
+          console.error(`FAIL ${label} ${name} JSON lệch`, hint, JSON.stringify({ local: brief(local), nest: brief(remote.body) }));
           failed += 1;
-          continue;
+          done = true;
+        } catch (e) {
+          if (isTimeout(e) && i < tries - 1) {
+            console.warn(`retry ${label} ${name} timeout`);
+            await sleep(2000 * (i + 1));
+            continue;
+          }
+          console.error(`FAIL ${label} ${name}`, errText(e));
+          failed += 1;
+          done = true;
         }
       }
-      console.log(`OK ${label}  ${name}`);
     }
   } catch (e) {
     console.error(`FAIL ${label}`, e instanceof Error ? e.message : e);

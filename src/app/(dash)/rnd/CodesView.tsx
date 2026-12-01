@@ -1,11 +1,12 @@
 import Link from "next/link";
 import RndStats from "@/components/rnd/RndStats";
-import { RND_STATUS, getCardStats, listRndProducts, signImages } from "@/lib/rnd";
-import { latestSessions, listGoals } from "@/lib/kpi";
+import { RND_STATUS } from "@/lib/rnd";
 import { RESULT_LABELS } from "@/lib/kpi-constants";
 import ResultBadge from "@/components/rnd/ResultBadge";
-import { getEvaluationsByProduct } from "@/lib/eval/data";
-import { fmtDate, fmtInt, getProductInfo, todayVN } from "@/lib/data";
+import { fmtDate, fmtInt, todayVN } from "@/lib/data";
+import { localRndKanbanPage } from "@/lib/rnd-kanban-page";
+
+type CodesData = Extract<Awaited<ReturnType<typeof localRndKanbanPage>>, { view: "codes" }>;
 
 const STATUS_STYLE: Record<string, string> = {
   researching: "bg-grid text-ink-2",
@@ -14,16 +15,8 @@ const STATUS_STYLE: Record<string, string> = {
 };
 
 // Tab "Mã theo dõi": mọi mã có hashtag (mẫu R&D đã gắn SPU + mã hệ thống tự nhận từ bài đăng), kèm đánh giá
-export default async function CodesView({ filter, canEdit }: { filter?: string; canEdit: boolean }) {
-  const products = await listRndProducts(filter);
-  const [stats, images, catalog, sessions, goals] = await Promise.all([
-    getCardStats(products),
-    signImages(products.map((p) => p.image_paths[0]).filter(Boolean)),
-    getProductInfo(products.map((p) => p.sapo_code ?? p.code)),
-    latestSessions(products.map((p) => p.id)),
-    listGoals(true),
-  ]);
-  const evals = await getEvaluationsByProduct(products.map((p) => p.id));
+export default function CodesView({ filter, canEdit, data }: { filter?: string; canEdit: boolean; data: CodesData }) {
+  const { products, stats, images, catalog, sessions, goals, evals } = data;
   const goalName = (c: string) => goals.find((g) => g.code === c)?.name ?? c;
   const dayOf = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
   const today = todayVN();

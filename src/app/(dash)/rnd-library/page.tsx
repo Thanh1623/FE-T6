@@ -1,57 +1,51 @@
 import FilterBar from "@/components/FilterBar";
 import ParamSelect from "@/components/ParamSelect";
-import { fmtInt, getPostsPage, parseFilters, scopePageIds } from "@/lib/data";
-import { RESULT_FILTERS, cardProducts, codeInfos, filterCodes, getRndChannels, type ResultFilter } from "@/lib/rnd-video";
-import { postTrends } from "@/lib/post-trends";
+import { fmtInt } from "@/lib/data";
+import { RESULT_FILTERS, type ResultFilter } from "@/lib/rnd-video";
+import { localRndLibraryPage } from "@/lib/rnd-library-page";
 import VideoCard, { CARD_SIZES, type CardSize } from "./VideoCard";
 import { requireUser } from "@/lib/session";
 import Info from "@/components/InfoTip";
 import { PLATFORMS } from "@/lib/platforms";
+import {
+  asQuery, comparePage, nestGet, nestQueryPath, nestRndLibraryEnabled, stableJson,
+} from "@/lib/nest";
 
 const SORTS = { views: "Lượt xem", published_at: "Mới nhất", reactions: "Cảm xúc", video_views: "Xem video", comments: "Bình luận" } as const;
-const PAGE_SIZE = 30;
 
 // Video sản phẩm do các Page R&D đăng (kênh đánh dấu "Page R&D"). Mọi team đều xem được: chọn video WIN / sản phẩm đẹp → "Lấy source" để tự edit và đăng lên kênh của mình.
 export default async function RndVideoPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireUser(["admin", "rnd", "media"]);
   const sp = await searchParams;
-  const f = parseFilters(sp);
-  const sort = (typeof sp.sort === "string" && sp.sort in SORTS ? sp.sort : "views") as keyof typeof SORTS;
-  const result = (typeof sp.result === "string" && sp.result in RESULT_FILTERS ? sp.result : "all") as ResultFilter;
-  const onlySource = sp.source === "1";
-  const size = (typeof sp.size === "string" && sp.size in CARD_SIZES ? sp.size : "m") as CardSize;
+  const qsp = asQuery(sp as Record<string, unknown>);
+  const nestPath = nestQueryPath("/rnd-library", qsp);
+  const data = nestRndLibraryEnabled()
+    ? await nestGet<Awaited<ReturnType<typeof localRndLibraryPage>>>(nestPath)
+    : await localRndLibraryPage(user, qsp);
+  const parity = qsp.check !== "2" ? null : nestRndLibraryEnabled()
+    ? { ok: stableJson(await localRndLibraryPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
+    : await comparePage(nestPath, data, "local");
   const query = new URLSearchParams(Object.entries(sp).filter(([, v]) => typeof v === "string") as [string, string][]).toString();
 
-  const allChannels = await getRndChannels();
-  if (allChannels === null || !allChannels.length) {
+  if (data.empty) {
     return (
       <div className="space-y-3">
+        {parity && (
+          <pre className={`overflow-auto rounded-lg p-3 text-xs ${parity.ok ? "bg-grid" : "bg-bad/10 text-bad"}`}>
+            {JSON.stringify(parity, null, 2)}
+          </pre>
+        )}
         <h1 className="font-semibold">Thư viện SP mới</h1>
         <div className="rounded-xl border border-dashed border-line bg-surface p-8 text-center text-sm text-ink-2">
-          {allChannels === null
+          {data.noMigration
             ? "Chưa chạy migration 022 (cột đánh dấu Page R&D) trong Supabase."
-            : <>Chưa có Page nào được đánh dấu là <b>Page R&amp;D</b>. {user.role === "admin" ? <>Vào <a className="text-accent underline" href="/team">Team của tôi</a> và bấm “Đặt làm Page R&amp;D” ở các Page R&amp;D đăng video sản phẩm.</> : "Nhờ Quản lý đánh dấu các Page R&D."}</>}
+            : <>Chưa có Page nào được đánh dấu là <b>Page R&amp;D</b>. {data.isAdmin ? <>Vào <a className="text-accent underline" href="/team">Team của tôi</a> và bấm “Đặt làm Page R&amp;D” ở các Page R&amp;D đăng video sản phẩm.</> : "Nhờ Quản lý đánh dấu các Page R&D."}</>}
         </div>
       </div>
     );
   }
 
-  // Lọc theo nền tảng (Facebook / TikTok / YouTube…): chỉ liệt kê nền tảng đang có Page R&D; lọc xong thì ô Page chỉ còn các Page của nền tảng đó
-  const platformsHere = Object.keys(PLATFORMS).filter((k) => allChannels.some((c) => c.platform === k));
-  const platform = typeof sp.platform === "string" && platformsHere.includes(sp.platform) ? sp.platform : "all";
-  const channels = platform === "all" ? allChannels : allChannels.filter((c) => c.platform === platform);
-  const picked = scopePageIds(f, channels.map((a) => a.id));
-  const ids = picked ? channels.filter((a) => picked.includes(a.id)).map((a) => a.id) : channels.map((a) => a.id);
-
-  const infos = await codeInfos();
-  const codes = filterCodes(infos, result, onlySource);
-  const wantPage = Math.max(1, Math.floor(Number(typeof sp.page === "string" ? sp.page : 1)) || 1);
-  let res = ids.length ? await getPostsPage(ids, f.from, f.to, sort, wantPage, PAGE_SIZE, "all", "video", codes ?? undefined) : { posts: [], total: 0 };
-  const pages = Math.max(1, Math.ceil(res.total / PAGE_SIZE));
-  const page = Math.min(wantPage, pages);
-  if (page !== wantPage && ids.length) res = await getPostsPage(ids, f.from, f.to, sort, page, PAGE_SIZE, "all", "video", codes ?? undefined);
-  const { posts, total } = res;
-  const [cards, trends] = await Promise.all([cardProducts(posts, infos), postTrends(posts.map((p) => p.id))]);
+  const { filters: f, sort, result, onlySource, size, platformsHere, platform, channels, posts, total, page, pages, cards, trends, canLink } = data;
   const channelOf = (id: string) => channels.find((a) => a.id === id);
 
   const pageHref = (n: number) => {
@@ -72,6 +66,11 @@ export default async function RndVideoPage({ searchParams }: { searchParams: Pro
 
   return (
     <div className="space-y-3">
+      {parity && (
+        <pre className={`overflow-auto rounded-lg p-3 text-xs ${parity.ok ? "bg-grid" : "bg-bad/10 text-bad"}`}>
+          {JSON.stringify(parity, null, 2)}
+        </pre>
+      )}
       {/* Đầu trang: MỘT hàng trong một khung, cùng kiểu thanh công cụ bảng R&D.
           Thứ tự = mạch lọc từ rộng đến hẹp: Nền tảng → Page (hai ô này đi liền vì chọn nền tảng sẽ lọc luôn danh sách Page) → Kết quả → Sắp xếp → Có source → thời gian;
           dồn phải là nhóm HIỂN THỊ (cỡ thẻ, trang) chứ không phải lọc. FilterBar bị tách làm 2 mảnh (only="selects" / only="date") để xen ô lọc riêng của trang vào giữa.
@@ -118,7 +117,7 @@ export default async function RndVideoPage({ searchParams }: { searchParams: Pro
           {posts.map((p) => {
             const ch = channelOf(p.channel_id);
             return (
-              <VideoCard key={p.id} p={p} ch={ch} trend={trends.get(p.id)} items={cards.get(p.id) ?? []} size={size} canLink={user.role === "admin" || user.role === "rnd"} />
+              <VideoCard key={p.id} p={p} ch={ch} trend={trends[p.id]} items={cards[p.id] ?? []} size={size} canLink={canLink} />
             );
           })}
         </div>

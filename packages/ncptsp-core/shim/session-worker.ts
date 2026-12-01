@@ -1,5 +1,6 @@
-/** Worker không có cookie — stub đủ export để bundle sync. */
+/** Worker/Nest bundle — predicates thật từ user; profileNames đọc DB. Không cookie. */
 
+import { sb } from "../../../src/lib/supabase/admin";
 import { normalizeRole, ROLE_LABELS, roleLabel, type Role } from "../../../src/lib/roles";
 
 export type { Role };
@@ -19,26 +20,25 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   return null;
 }
 
-export async function requireActionUser(_roles: Role[]): Promise<CurrentUser> {
+export async function requireActionUser(_roles?: Role[]): Promise<CurrentUser> {
   throw new Error("requireActionUser không khả dụng trên worker");
 }
 
-export function isRndEditor(_u: CurrentUser): boolean {
-  return false;
-}
+export const canSeeProfit = (u: CurrentUser) => u.role === "admin";
 
-export function canApprove(_u: CurrentUser): boolean {
-  return false;
-}
+export const inTeam = (
+  u: Pick<CurrentUser, "team_id" | "team2_id">,
+  teamId: string | null,
+) => !!teamId && (teamId === u.team_id || teamId === u.team2_id);
 
-export function canSeeProfit(_u: CurrentUser): boolean {
-  return false;
-}
+export const canApprove = (u: CurrentUser, productTeamId: string | null) =>
+  u.role === "admin" || (u.is_team_lead && (!productTeamId || inTeam(u, productTeamId)));
 
-export function inTeam(_u: CurrentUser, _teamId: string): boolean {
-  return false;
-}
+export const isRndEditor = (u: CurrentUser) => u.role === "admin" || u.role === "rnd";
 
-export async function profileNames(_ids: string[]): Promise<Record<string, string>> {
-  return {};
+export async function profileNames(ids: (string | null | undefined)[]) {
+  const unique = [...new Set(ids.filter(Boolean) as string[])];
+  if (!unique.length) return new Map<string, string>();
+  const { data } = await sb.core().from("profiles").select("id, full_name").in("id", unique);
+  return new Map((data ?? []).map((p) => [p.id as string, p.full_name as string]));
 }

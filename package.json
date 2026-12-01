@@ -15,7 +15,21 @@
     "tasks:parity": "node --env-file=.env scripts/tasks-parity.mjs",
     "spu:parity": "node --env-file=.env scripts/page-parity.mjs spu",
     "kpi:parity": "node --env-file=.env scripts/page-parity.mjs kpi",
-    "team:parity": "node --env-file=.env scripts/page-parity.mjs team"
+    "team:parity": "node --env-file=.env scripts/page-parity.mjs team",
+    "qlhn:parity": "node --env-file=.env scripts/page-parity.mjs qlhn",
+    "rnd-stats:parity": "node --env-file=.env scripts/page-parity.mjs rnd-stats",
+    "rnd-test-codes:parity": "node --env-file=.env scripts/page-parity.mjs rnd-test-codes",
+    "rnd-settings:parity": "node --env-file=.env scripts/page-parity.mjs rnd-settings",
+    "rnd-new:parity": "node --env-file=.env scripts/page-parity.mjs rnd-new",
+    "rnd-library:parity": "node --env-file=.env scripts/page-parity.mjs rnd-library",
+    "sample-push:parity": "node --env-file=.env scripts/page-parity.mjs sample-push",
+    "sample-push-overview:parity": "node --env-file=.env scripts/page-parity.mjs sample-push-overview",
+    "rnd-dashboard:parity": "node --env-file=.env scripts/page-parity.mjs rnd-dashboard",
+    "rnd-milestone:parity": "node --env-file=.env scripts/page-parity.mjs rnd-milestone",
+    "rnd-kanban:parity": "node --env-file=.env scripts/page-parity.mjs rnd-kanban",
+    "rnd-workspace:parity": "node --env-file=.env scripts/page-parity.mjs rnd-workspace",
+    "rnd-detail:parity": "node --env-file=.env scripts/page-parity.mjs rnd-detail",
+    "phase7:parity": "pnpm run qlhn:parity && pnpm run rnd-stats:parity && pnpm run rnd-test-codes:parity && pnpm run rnd-settings:parity && pnpm run rnd-new:parity && pnpm run rnd-library:parity && pnpm run sample-push:parity && pnpm run sample-push-overview:parity && pnpm run rnd-dashboard:parity && pnpm run rnd-milestone:parity && pnpm run rnd-kanban:parity && pnpm run rnd-workspace:parity && pnpm run rnd-detail:parity"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

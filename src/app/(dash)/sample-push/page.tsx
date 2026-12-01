@@ -4,11 +4,13 @@ import Link from "next/link";
 import HandoffActions, { AssignForm, NewRequestForm } from "@/components/saobien/HandoffActions";
 import ResultBadge from "@/components/rnd/ResultBadge";
 import { requireUser } from "@/lib/session";
-import { canAssignHandoff, canSeeHandoff, canWorkHandoff, listHandoffs, type Handoff, type HandoffStatus } from "@/lib/handoff";
-import { signImages } from "@/lib/rnd";
-import { sb } from "@/lib/supabase/admin";
-import { fmtInt, todayVN } from "@/lib/data";
+import { type Handoff, type HandoffStatus } from "@/lib/handoff";
+import { fmtInt } from "@/lib/data";
 import { STAGE_LABELS, stageIndex, type Stage } from "@/lib/pipeline-constants";
+import { localSamplePushPage } from "@/lib/sample-push-page";
+import {
+  asQuery, comparePage, nestGet, nestQueryPath, nestSamplePushEnabled, stableJson,
+} from "@/lib/nest";
 
 // Trang "Đẩy mẫu ĐVKD": team R&D (hoặc Quản lý) giao mẫu cho team khác lên video. Team nhận tiếp nhận / từ chối,
 // báo "Đã lên video", cuối cùng hoàn thành — và xem danh sách các video team đã lên cho mẫu đó.
@@ -28,48 +30,19 @@ const ACTION_TEXT: Record<string, string> = {
 const dm = (d: string) => new Date(d).toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
 const tabOf = (h: Handoff): TabId => (h.status === "pending" && !h.team_id ? "unassigned" : h.status);
 
-type Video = { id: string; channel_id: string; published_at: string; permalink_url: string | null; thumbnail_url: string | null; views: number; message: string | null };
-
 export default async function SaoBienPage({ searchParams }: PageProps<"/sample-push">) {
   const user = await requireUser();
-  const { tab } = await searchParams;
-  const current = (TABS.some((t) => t.id === tab) ? tab : "pending") as TabId;
-  const all = (await listHandoffs()).filter((h) => canSeeHandoff(user, h));
-  const list = all.filter((h) => tabOf(h) === current);
-  const images = await signImages(list.map((h) => h.product?.image_paths[0]).filter(Boolean) as string[]);
-
-  const [{ data: teamsRaw }, { data: chRaw }] = await Promise.all([
-    sb.core().from("teams").select("id, name").eq("is_active", true).order("name"),
-    sb.social().from("channels").select("id, name, team_id").eq("is_active", true),
-  ]);
-  const teams = (teamsRaw ?? []) as { id: string; name: string }[];
-  const chName = new Map((chRaw ?? []).map((c) => [c.id as string, c.name as string]));
-  const chTeam = new Map((chRaw ?? []).map((c) => [c.id as string, c.team_id as string | null]));
-
-  // Video team đã lên cho từng mẫu: bài video / reel gắn mã mẫu, đăng ở Page của team được giao, từ ngày giao việc
-  const codes = [...new Set(list.filter((h) => h.status === "developing" || h.status === "done").map((h) => h.product?.code).filter(Boolean) as string[])];
-  const videosOf = new Map<string, Video[]>();
-  if (codes.length) {
-    const { data: posts } = await sb.social().from("posts")
-      .select("id, channel_id, published_at, kind, product_codes, permalink_url, thumbnail_url, views, message").overlaps("product_codes", codes).in("kind", ["video", "reel"]).order("published_at", { ascending: false });
-    for (const h of list) {
-      if ((h.status !== "developing" && h.status !== "done") || !h.product?.code) continue;
-      videosOf.set(h.id, ((posts ?? []) as (Video & { product_codes: string[] })[]).filter((p) =>
-        p.product_codes.includes(h.product!.code) && !!h.team_id && chTeam.get(p.channel_id) === h.team_id && p.published_at >= h.created_at));
-    }
-  }
-
-  // Mẫu có thể giao (từ P3 trở đi, chưa dừng, chưa có phiếu đang mở) cho người được phân công
-  const canCreate = user.role === "admin" || user.role === "rnd";
-  const open = new Set(all.filter((h) => h.status !== "returned").map((h) => h.product_id));
-  let products: { id: string; label: string; teamId: string | null }[] = [];
-  if (canCreate) {
-    const { data } = await sb.rnd().from("products").select("id, st_code, code, name, stage, team_id").in("stage", ["p3", "p4", "p5", "p6"]).is("killed_at", null).order("created_at", { ascending: false });
-    products = (data ?? []).filter((p) => !open.has(p.id as string) && canAssignHandoff(user, (p.team_id as string | null) ?? null))
-      .map((p) => ({ id: p.id as string, teamId: (p.team_id as string | null) ?? null,
-        label: `${p.st_code ?? p.code ?? "—"} · ${p.name} · ${STAGE_LABELS[p.stage as Stage]?.slice(0, 2) ?? ""}` }));
-  }
-  const today = todayVN();
+  const sp = await searchParams;
+  const qsp = asQuery(sp as Record<string, unknown>);
+  const nestPath = nestQueryPath("/sample-push", qsp);
+  const data = nestSamplePushEnabled()
+    ? await nestGet<Awaited<ReturnType<typeof localSamplePushPage>>>(nestPath)
+    : await localSamplePushPage(user, qsp);
+  const parity = qsp.check !== "2" ? null : nestSamplePushEnabled()
+    ? { ok: stableJson(await localSamplePushPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
+    : await comparePage(nestPath, data, "local");
+  const { tab } = sp;
+  const { current, list, images, teams, chName, videosOf, products, canCreate, isAdmin, today, tabCounts, flags } = data;
 
   return (
     <div className="space-y-4">
@@ -81,14 +54,19 @@ export default async function SaoBienPage({ searchParams }: PageProps<"/sample-p
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {user.role === "admin" && <Link href="/sample-push/overview" className="rounded-lg border border-accent px-4 py-2 text-sm font-medium text-accent hover:bg-accent/10">📊 Tổng quan giao mẫu</Link>}
+          {isAdmin && <Link href="/sample-push/overview" className="rounded-lg border border-accent px-4 py-2 text-sm font-medium text-accent hover:bg-accent/10">📊 Tổng quan giao mẫu</Link>}
           {canCreate && products.length > 0 && <NewRequestForm products={products} teams={teams} />}
         </div>
       </div>
+      {parity && (
+        <pre className={`overflow-auto rounded-lg p-3 text-xs ${parity.ok ? "bg-grid" : "bg-bad/10 text-bad"}`}>
+          {JSON.stringify(parity, null, 2)}
+        </pre>
+      )}
 
       <div className="flex flex-wrap gap-1 rounded-lg border border-line bg-surface p-1 text-sm">
         {TABS.map((t) => {
-          const n = all.filter((h) => tabOf(h) === t.id).length;
+          const n = tabCounts[t.id];
           return (
             <Link key={t.id} href={`/sample-push?tab=${t.id}`} title={t.hint}
               className={`rounded-md px-3 py-1.5 ${current === t.id ? "bg-accent text-white" : "text-ink-2 hover:bg-grid"}`}>
@@ -109,9 +87,9 @@ export default async function SaoBienPage({ searchParams }: PageProps<"/sample-p
             const img = h.product?.image_paths[0] ? images[h.product.image_paths[0]] : null;
             const stage = h.product?.stage as Stage | null | undefined;
             const late = !!h.deadline && h.deadline < today && h.status !== "done" && h.status !== "returned";
-            const vids = videosOf.get(h.id);
-            const canAssign = canAssignHandoff(user, h.product?.team_id ?? null);
-            const canWork = canWorkHandoff(user, h.team_id);
+            const vids = videosOf[h.id];
+            const canAssign = flags[h.id]?.canAssign ?? false;
+            const canWork = flags[h.id]?.canWork ?? false;
             return (
               <article key={h.id} className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-3">
                 <div className="flex gap-3">
@@ -174,7 +152,7 @@ export default async function SaoBienPage({ searchParams }: PageProps<"/sample-p
                               <PostThumb src={v.thumbnail_url} className="h-10 w-10 flex-none rounded" />
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate">{v.message?.replace(/#[\p{L}\p{N}_]+/gu, "").trim() || "(không có nội dung)"}</span>
-                                <span className="block truncate text-2xs text-ink-muted">{chName.get(v.channel_id) ?? "—"} · {dm(v.published_at)}</span>
+                                <span className="block truncate text-2xs text-ink-muted">{chName[v.channel_id] ?? "—"} · {dm(v.published_at)}</span>
                               </span>
                               <span className="flex-none tabular-nums font-semibold text-accent">{fmtInt(Number(v.views))}</span>
                             </a>

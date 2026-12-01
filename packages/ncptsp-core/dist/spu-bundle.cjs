@@ -488,6 +488,7 @@ var init_roles = __esm({
 var init_session_worker = __esm({
   "packages/ncptsp-core/shim/session-worker.ts"() {
     "use strict";
+    init_admin();
     init_roles();
   }
 });

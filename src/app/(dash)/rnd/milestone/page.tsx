@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/session";
-import { fmtDate, parseFilters } from "@/lib/data";
-import { rndDashboardCached } from "@/lib/rnd-dash-cache";
-import { signThumbs } from "@/lib/rnd";
+import { fmtDate } from "@/lib/data";
 import { STAGES, STAGE_LABELS, type Stage } from "@/lib/pipeline-constants";
+import { localRndMilestonePage } from "@/lib/rnd-milestone-page";
+import {
+  asQuery, comparePage, nestGet, nestQueryPath, nestRndMilestoneEnabled, stableJson,
+} from "@/lib/nest";
 
 // Danh sách mẫu sau một con số của thẻ P0–P6 ở Dashboard R&D (cùng bộ số liệu, cùng kỳ + team đang lọc):
 //   mặc định = theo kỳ lọc (P0 sưu tầm trong kỳ · P1 duyệt trong kỳ · P2–P6 trong số mẫu duyệt trong kỳ) · here=1 = mẫu đang nằm ở bước đó
@@ -18,13 +20,15 @@ const DAY = 86_400_000;
 export default async function MilestonePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await requireUser();
   const sp = await searchParams;
-  const f = parseFilters(sp);
-  const stage = (typeof sp.stage === "string" && (STAGES as readonly string[]).includes(sp.stage) ? sp.stage : "p0") as Stage;
-  const here = sp.here === "1";
-  const asList = sp.view === "list";   // mặc định dạng THẺ có ảnh lớn; view=list = danh sách gọn
-  const d = await rndDashboardCached(user, { from: f.from, to: f.to, teams: f.teams });
-  const list = d.stageLists[stage][here ? "here" : "reached"];
-  const thumbs = await signThumbs(list.map((p) => p.image).filter((x): x is string => !!x));
+  const qsp = asQuery(sp as Record<string, unknown>);
+  const nestPath = nestQueryPath("/rnd/milestone", qsp);
+  const data = nestRndMilestoneEnabled()
+    ? await nestGet<Awaited<ReturnType<typeof localRndMilestonePage>>>(nestPath)
+    : await localRndMilestonePage(user, qsp);
+  const parity = qsp.check !== "2" ? null : nestRndMilestoneEnabled()
+    ? { ok: stableJson(await localRndMilestonePage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
+    : await comparePage(nestPath, data, "local");
+  const { filters: f, stage, here, asList, list, thumbs, stageCounts } = data;
 
   const keep = (patch: Record<string, string | null>) => {
     const p = new URLSearchParams();
@@ -48,6 +52,11 @@ export default async function MilestonePage({ searchParams }: { searchParams: Pr
 
   return (
     <div className="space-y-3">
+      {parity && (
+        <pre className={`overflow-auto rounded-lg p-3 text-xs ${parity.ok ? "bg-grid" : "bg-bad/10 text-bad"}`}>
+          {JSON.stringify(parity, null, 2)}
+        </pre>
+      )}
       {/* Đầu trang: mốc đang xem + số mẫu + kỳ, bên phải là cách xem */}
       <section className="overflow-hidden rounded-xl border border-line bg-surface shadow-sm">
         <div className="h-1" style={{ background: `var(${P_COLOR[stage]})` }} />
@@ -77,7 +86,7 @@ export default async function MilestonePage({ searchParams }: { searchParams: Pr
         {/* Dải mốc P0 → P6: bấm để đổi mốc */}
         <nav className="flex overflow-x-auto border-t border-line bg-page/50 px-2 py-1.5" aria-label="Chọn mốc">
           {STAGES.map((s, i) => {
-            const on = s === stage, n = d.stageLists[s][here ? "here" : "reached"].length;
+            const on = s === stage, n = stageCounts[s];
             return (
               <div key={s} className="flex items-center">
                 {i > 0 && <span className="px-1 text-ink-muted" aria-hidden>›</span>}

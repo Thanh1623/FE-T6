@@ -11,6 +11,10 @@ const FILES = [
   "spu-bundle.cjs",
   "kpi-bundle.cjs",
   "team-bundle.cjs",
+  "qlhn-bundle.cjs",
+  "rnd-bundle.cjs",
+  "rnd-library-bundle.cjs",
+  "sample-push-bundle.cjs",
 ];
 
 const here = path.dirname(fileURLToPath(import.meta.url));

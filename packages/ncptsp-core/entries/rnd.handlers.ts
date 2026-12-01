@@ -1,0 +1,9 @@
+export { localRndStatsPage } from "../../../src/lib/rnd-stats-page";
+export { localRndTestCodesPage } from "../../../src/lib/rnd-test-codes-page";
+export { localRndSettingsPage } from "../../../src/lib/rnd-settings-page";
+export { localRndNewPage } from "../../../src/lib/rnd-new-page";
+export { localRndWorkspacePage } from "../../../src/lib/rnd-workspace-page";
+export { localRndDashboardPage } from "../../../src/lib/rnd-dashboard-page";
+export { localRndMilestonePage } from "../../../src/lib/rnd-milestone-page";
+export { localRndKanbanPage } from "../../../src/lib/rnd-kanban-page";
+export { localRndDetailPage } from "../../../src/lib/rnd-detail-page";

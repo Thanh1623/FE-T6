@@ -1,15 +1,11 @@
 import { Fragment } from "react";
 import { redirect } from "next/navigation";
 import "./qlhn.css";
-import { canSeeProfit, requireUser } from "@/lib/session";
-import { addDays, daysBetween, parseFilters, todayVN } from "@/lib/data";
+import { requireUser } from "@/lib/session";
+import { addDays, daysBetween } from "@/lib/data";
 import { fmtTr } from "@/lib/format";
-import { getTeams } from "@/lib/pipeline";
-import { loadSpuRules } from "@/lib/spu-rules";
-import { loadTeamWin } from "@/lib/team-win";
 import { saleFlags } from "@/lib/spu-tracking";
 import {
-  MigrationMissing, loadCompanyClass, loadCost, loadRevMix, loadCurrent, loadExtra, loadMedia, loadMix, loadOrderList, loadOrders, loadPo, loadSpu, loadSpuList, loadTeamOrders, loadTest, loadTop, previousRange,
   type CostMat, type PoLine, type WinRow,
 } from "@/lib/team-report";
 import Tabs from "./Tabs";
@@ -20,10 +16,13 @@ import SpuImg from "./SpuImg";
 import CostCard, { type CostSide } from "./CostCard";
 import AgeCard from "./AgeCard";
 import PushBoard from "./PushBoard";
-import { loadPush, loadPushRequests } from "@/lib/team-push";
 import { DailyChart } from "./Charts";
 import { OrderListTable, SpuStatTable, WinTable, type SpuClass, type SpuStatRow } from "./Lists";
 import { Delta, Hb, Pill, Spark, SpuCell, dm, nf, pct } from "./Parts";
+import { localQlhnPage, type QlhnPagePayload } from "@/lib/qlhn-page";
+import {
+  asQuery, comparePage, nestGet, nestQueryPath, nestQlhnEnabled, stableJson,
+} from "@/lib/nest";
 
 // QLHN — báo cáo theo team (CHỈ Quản lý). Thứ tự dashboard theo việc của người quản lý hàng hóa:
 //   kết quả bán hàng (theo bộ lọc ngày) → việc cần xử lý hôm nay → sức khỏe hàng và Media → bán chạy và hàng về → trạng thái đơn, cơ cấu, giá vốn.
@@ -51,57 +50,54 @@ function groupIncoming(lines: PoLine[], pick: (l: PoLine) => boolean, today: str
   });
 }
 
+function parityBox(parity: { ok: boolean } | null) {
+  if (!parity) return null;
+  return (
+    <pre className={`overflow-auto rounded-lg p-3 text-xs ${parity.ok ? "bg-grid" : "bg-bad/10 text-bad"}`}>
+      {JSON.stringify(parity, null, 2)}
+    </pre>
+  );
+}
+
 export default async function QlhnPage({ searchParams }: PageProps<"/qlhn">) {
   // Quản lý xem mọi team; Trưởng nhóm (có team) chỉ xem team của mình. Giá vốn / lợi nhuận luôn chỉ Quản lý (canSeeProfit).
   const user = await requireUser();
-  const isAdmin = user.role === "admin";
-  if (!isAdmin && !(user.is_team_lead && user.team_id)) redirect("/");
+  if (user.role !== "admin" && !(user.is_team_lead && user.team_id)) redirect("/");
   const sp = await searchParams;
-  const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
-  // Mặc định "Tháng này" (từ ngày 1 tới hôm nay) như bản mẫu; chỉ khi URL có range thì theo range
-  const f = parseFilters(typeof sp.range === "string" ? sp : { ...sp, range: "this_month" });
-  const teams = (await getTeams(true)).filter((t) => isAdmin || t.id === user.team_id);
-  const team = teams.find((t) => t.id === f.teams[0]) ?? teams.find((t) => t.name === "Hồng Ngọc") ?? teams[0];
-  if (!team) return <div className="qlhn"><p>Chưa có team nào đang hoạt động.</p></div>;
+  const qsp = asQuery(sp as Record<string, unknown>);
+  const nestPath = nestQueryPath("/qlhn", qsp);
+  const data = nestQlhnEnabled()
+    ? await nestGet<QlhnPagePayload>(nestPath)
+    : await localQlhnPage(user, qsp);
+  const parity = qsp.check !== "2" ? null : nestQlhnEnabled()
+    ? { ok: stableJson(await localQlhnPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
+    : await comparePage(nestPath, data, "local");
 
-  const showCost = canSeeProfit(user), excl = one("loai") === "1";
-  const days = daysBetween(f.from, f.to), prev = previousRange(f.from, f.to), today = todayVN();
-  const pm = prev;   // thẻ cơ cấu SPU so với KỲ TRƯỚC (liền trước, cùng số ngày) như các thẻ khác
+  if ("empty" in data && data.empty) {
+    return <div className="qlhn">{parityBox(parity)}<p>Chưa có team nào đang hoạt động.</p></div>;
+  }
+  if ("missing" in data && data.missing) {
+    return (
+      <div className="qlhn">
+        {parityBox(parity)}
+        <p>{data.missing}{/tr_spu_list/.test(data.missing) ? "" : <> Chạy tay các file còn thiếu trong <code>supabase/migrations</code> (067 đến 074; file nào đã chạy rồi thì bỏ qua) trong Supabase SQL Editor theo thứ tự, sau đó tải lại trang.</>}</p>
+      </div>
+    );
+  }
+  if (!("orders" in data)) {
+    return <div className="qlhn">{parityBox(parity)}<p>Chưa có team nào đang hoạt động.</p></div>;
+  }
+
+  const {
+    isAdmin, excl, filters: f, teams, team, days, prev, today,
+    orders: o, prevOrders: po, current: cur, mix, spu, test, extra, media, top, lines, spuRows,
+    rules, company, cost, rev, prevMix, prevRev, qldh, pushData, pushReqs, teamWin,
+  } = data;
   const exclHref = (() => {
     const q = new URLSearchParams(Object.entries(sp).flatMap(([k, v]) => (typeof v === "string" ? [[k, v]] : [])));
     if (excl) q.delete("loai"); else q.set("loai", "1");
     return `/qlhn?${q.toString()}`;
   })();
-
-  // Qlydonhang (PO, lệnh order) đọc song song với phần còn lại; lỗi kết nối chỉ làm mất phần này, không hỏng cả trang
-  const qldhP = Promise.all([loadTeamOrders(team.name), loadPo()]).then(([orders, po]) => ({ orders, cov: po.cov, lines: po.lines })).catch(() => null);
-  let d;
-  try {
-    const rulesP = loadSpuRules();
-    const [orders, prevOrders, current, mix, spu, test, extra, media, top, lines, spuRows, rules, company, cost, rev, prevMix, prevRev] = await Promise.all([
-      loadOrders(team.name, f.from, f.to), loadOrders(team.name, prev.from, prev.to), loadCurrent(team.name, f.from),
-      loadMix(team.name, f.from, f.to), loadSpu(team.name, f.from, f.to), loadTest(team.name), loadExtra(team.name),
-      loadMedia(team.name, f.from, f.to), loadTop(team.name, f.from, f.to), loadOrderList(team.name, f.from, f.to), loadSpuList(team.name, f.from, f.to),
-      rulesP, rulesP.then((r) => loadCompanyClass(r.sales.slowBelow, r.sales.normalBelow)),
-      showCost ? Promise.all([loadCost(team.name, f.from, f.to, "delivery", excl), loadCost(team.name, f.from, f.to, "order", excl)]) : Promise.resolve(null),
-      // Doanh thu theo nhóm SPU cũ / mới / chế tác (migration 078): chỉ Quản lý; chưa chạy 078 thì tab Doanh thu của thẻ cơ cấu ẩn đi
-      showCost ? loadRevMix(team.name, f.from, f.to, "order").catch(() => null) : Promise.resolve(null),
-      loadMix(team.name, pm.from, pm.to).catch(() => null), showCost ? loadRevMix(team.name, pm.from, pm.to, "order").catch(() => null) : Promise.resolve(null),
-    ]);
-    if (spuRows.length && spuRows[0].length < 7) throw new MigrationMissing("Hàm tr_spu_list còn bản cũ. Chỉ cần chạy lại file 071_team_report_lists.sql (một file này) trong Supabase SQL Editor rồi tải lại trang; không chạy lại 067.");
-    d = { orders, prevOrders, current, mix, spu, test, extra, media, top, lines, spuRows, rules, company, cost, rev, prevMix, prevRev };
-  } catch (e) {
-    if (e instanceof MigrationMissing) return <div className="qlhn"><p>{e.message}{/tr_spu_list/.test(e.message) ? "" : <> Chạy tay các file còn thiếu trong <code>supabase/migrations</code> (067 đến 074; file nào đã chạy rồi thì bỏ qua) trong Supabase SQL Editor theo thứ tự, sau đó tải lại trang.</>}</p></div>;
-    throw e;
-  }
-  const qldh = await qldhP;
-
-  const { orders: o, prevOrders: po, current: cur, mix, spu, test, extra, media, top, lines, spuRows, rules, company, cost, rev, prevMix, prevRev } = d;
-  // Bảng 3 (migration 085): tồn kho và đẩy hàng theo team + yêu cầu đẩy hàng. Chưa chạy 085 thì chỉ mất bảng này, không hỏng trang
-  const [pushData, pushReqs] = await Promise.all([
-    loadPush(f.from, f.to, rules!).catch(() => null),
-    loadPushRequests(isAdmin ? null : team.name).catch(() => null),
-  ]);
   const lbl = f.from === f.to ? `ngày ${dm(f.from)}` : `${dm(f.from)} đến ${dm(f.to)}`;
   const pend = o.qty - o.delivered_qty, pendOrders = o.orders - o.delivered_orders;
   const avg = o.qty / days, avgPrev = po.qty / days, delta = avgPrev > 0 ? ((avg - avgPrev) / avgPrev) * 100 : null;
@@ -122,7 +118,6 @@ export default async function QlhnPage({ searchParams }: PageProps<"/qlhn">) {
 
   const newPct = media.new_total ? Math.round((media.new_video / media.new_total) * 100) : 0, newNeed = Math.max(0, Math.ceil(media.new_total * 0.9) - media.new_video);
   // "Win của team": chấm lại bằng KPI Win chỉ với video và đơn của team trong kỳ (lib/team-win.ts, migration 076). Lỗi / chưa chạy 076 thì dùng kết quả công ty
-  const teamWin = await loadTeamWin(team.name, team.id, media.win_list.map((r) => r[0]), f.from, f.to).catch(() => null);
   const teamOf = (code: string) => (teamWin ? teamWin[code]?.result ?? "none" : "");
   const winTests = test.list.map((x): WinRow => [x.code, !x.result || x.result === "testing" ? "Đang test" : `Đã đánh giá: ${x.result}`, "test", 0, 0, 0, "", "test"]);
   const winRows: WinRow[] = [...media.win_list.map((r): WinRow => [...r, teamOf(r[0])]), ...winTests];
@@ -430,5 +425,5 @@ export default async function QlhnPage({ searchParams }: PageProps<"/qlhn">) {
     </>
   );
 
-  return <div className="qlhn"><Tabs left={left} bar={bar} dash={dash} detail={detail} /></div>;
+  return <div className="qlhn">{parityBox(parity)}<Tabs left={left} bar={bar} dash={dash} detail={detail} /></div>;
 }

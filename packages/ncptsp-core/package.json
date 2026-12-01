@@ -12,7 +12,11 @@
     "./tasks": "./dist/tasks-bundle.cjs",
     "./spu": "./dist/spu-bundle.cjs",
     "./kpi": "./dist/kpi-bundle.cjs",
-    "./team": "./dist/team-bundle.cjs"
+    "./team": "./dist/team-bundle.cjs",
+    "./qlhn": "./dist/qlhn-bundle.cjs",
+    "./rnd": "./dist/rnd-bundle.cjs",
+    "./rnd-library": "./dist/rnd-library-bundle.cjs",
+    "./sample-push": "./dist/sample-push-bundle.cjs"
   },
   "scripts": {
     "build": "node build.mjs && node build-auth.mjs && node build-spu-summary.mjs && node build-videos.mjs && node build-tasks.mjs && node build-pages.mjs",

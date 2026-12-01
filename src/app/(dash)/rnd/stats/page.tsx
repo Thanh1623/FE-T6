@@ -1,18 +1,17 @@
 import Paged from "@/components/Paged";
 import Link from "next/link";
 import { requireUser } from "@/lib/session";
-import { pipelineStats, type StatRow } from "@/lib/pipeline";
+import { type StatRow } from "@/lib/pipeline";
 import { PRODUCT_GROUPS, type ProductGroup, type Stage } from "@/lib/pipeline-constants";
 import InfoTip from "@/components/InfoTip";
-import { todayVN } from "@/lib/data";
+import { localRndStatsPage } from "@/lib/rnd-stats-page";
+import {
+  asQuery, comparePage, nestGet, nestQueryPath, nestRndStatsEnabled, stableJson,
+} from "@/lib/nest";
 
 // Thống kê theo team → nhân viên (thay sheet "Thống kê" của Lark): 1 bảng, team có dòng tổng, nhân viên lồng bên dưới.
 const MILESTONES: [Stage, string][] = [["p1", "Duyệt"], ["p2", "Sản xuất"], ["p3", "Hoàn thành mẫu"], ["p4", "Quay xong video"], ["p5", "Win"], ["p6", "Thương mại hoá"]];
 
-function monthRange(m: string) {
-  const [y, mo] = m.split("-").map(Number);
-  return [`${m}-01`, `${m}-${String(new Date(Date.UTC(y, mo, 0)).getUTCDate()).padStart(2, "0")}`] as const;
-}
 const shiftMonth = (m: string, n: number) => {
   const [y, mo] = m.split("-").map(Number);
   const d = new Date(Date.UTC(y, mo - 1 + n, 1));
@@ -45,12 +44,17 @@ function Row({ r, team }: { r: StatRow; team?: boolean }) {
 }
 
 export default async function RndStatsPage({ searchParams }: PageProps<"/rnd/stats">) {
-  await requireUser(["admin", "rnd"]);
-  const { month } = await searchParams;
-  const all = month === "all";
-  const m = !all && typeof month === "string" && /^\d{4}-\d{2}$/.test(month) ? month : todayVN().slice(0, 7);
-  const [from, to] = all ? ["2020-01-01", todayVN()] : monthRange(m);
-  const stats = await pipelineStats(from, to);
+  const user = await requireUser(["admin", "rnd"]);
+  const sp = await searchParams;
+  const qsp = asQuery(sp as Record<string, unknown>);
+  const path = nestQueryPath("/rnd/stats", qsp);
+  const data = nestRndStatsEnabled()
+    ? await nestGet<Awaited<ReturnType<typeof localRndStatsPage>>>(path)
+    : await localRndStatsPage(user, qsp);
+  const parity = qsp.check !== "2" ? null : nestRndStatsEnabled()
+    ? { ok: stableJson(await localRndStatsPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
+    : await comparePage(path, data, "local");
+  const { month: m, all, stats } = data;
   const chip = (on: boolean) => `rounded-md px-2 py-0.5 ${on ? "bg-surface font-medium shadow-sm" : "text-ink-2 hover:text-ink-1"}`;
 
   // Nhân viên lồng dưới team của họ
@@ -64,6 +68,11 @@ export default async function RndStatsPage({ searchParams }: PageProps<"/rnd/sta
 
   return (
     <div className="space-y-2">
+      {parity && (
+        <pre className={`overflow-auto rounded-lg p-3 text-xs ${parity.ok ? "bg-grid" : "bg-bad/10 text-bad"}`}>
+          {JSON.stringify(parity, null, 2)}
+        </pre>
+      )}
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <div className="flex items-center gap-0.5 rounded-md bg-grid p-0.5">
           <Link href={`/rnd/stats?month=${shiftMonth(m, -1)}`} className={chip(false)}>‹</Link>

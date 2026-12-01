@@ -1,8 +1,5 @@
 import Link from "next/link";
-import { isRndEditor, requireUser } from "@/lib/session";
-import { signImages } from "@/lib/rnd";
-import { channelCoverage, getTeams, listPipeline, type BoardCard } from "@/lib/pipeline";
-import { getEvaluationsByProduct } from "@/lib/eval/data";
+import { requireUser } from "@/lib/session";
 import ResultBadge from "@/components/rnd/ResultBadge";
 import {
   APPROVAL_LABELS, PRODUCT_GROUPS, STAGES, STAGE_LABELS, STAGE_NEXT, TASK_STATUS, type Stage,
@@ -10,19 +7,33 @@ import {
 import { fmtDate, fmtInt } from "@/lib/data";
 import CodesView from "../CodesView";
 import ShowMore from "./ShowMore";
+import { localRndKanbanPage } from "@/lib/rnd-kanban-page";
+import {
+  asQuery, comparePage, nestGet, nestQueryPath, nestRndKanbanEnabled, stableJson,
+} from "@/lib/nest";
+import type { BoardCard } from "@/lib/pipeline";
 
 const days = (iso: string | null) => (iso ? Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 86_400_000)) : null);
+
+type KanbanPayload = Awaited<ReturnType<typeof localRndKanbanPage>>;
+type BoardPayload = Extract<KanbanPayload, { view: "board" | "killed" }>;
 
 // Bảng Kanban theo mốc (P0 → P6) + mẫu đã dừng + danh sách mã theo dõi
 export default async function PipelineBoardPage({ searchParams }: PageProps<"/rnd/kanban">) {
   const user = await requireUser(["admin", "rnd", "design3d"]);
   const sp = await searchParams;
-  const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
-  const v = one("view");
-  const view = v === "codes" || v === "killed" ? v : "board";
-  const team = one("team") ?? null;
-  const mine = one("mine") === "1";
-  const editor = isRndEditor(user);
+  const qsp = asQuery(sp as Record<string, unknown>);
+  const nestPath = nestQueryPath("/rnd/kanban", qsp);
+  const data = nestRndKanbanEnabled()
+    ? await nestGet<KanbanPayload>(nestPath)
+    : await localRndKanbanPage(user, qsp);
+  const parity = qsp.check !== "2" ? null : nestRndKanbanEnabled()
+    ? { ok: stableJson(await localRndKanbanPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
+    : await comparePage(nestPath, data, "local");
+  const view = data.view === "codes" || data.view === "killed" ? data.view : "board";
+  const team = data.view === "codes" ? null : data.team;
+  const mine = data.view === "codes" ? false : data.mine;
+  const editor = data.editor;
 
   const qs = (patch: Record<string, string | null>) => {
     const p = new URLSearchParams();
@@ -36,6 +47,11 @@ export default async function PipelineBoardPage({ searchParams }: PageProps<"/rn
 
   return (
     <div className="space-y-4">
+      {parity && (
+        <pre className={`overflow-auto rounded-lg p-3 text-xs ${parity.ok ? "bg-grid" : "bg-bad/10 text-bad"}`}>
+          {JSON.stringify(parity, null, 2)}
+        </pre>
+      )}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="font-semibold">Quy trình theo mốc</h1>
@@ -47,25 +63,21 @@ export default async function PipelineBoardPage({ searchParams }: PageProps<"/rn
         </div>
       </div>
 
-      {view === "codes" ? <CodesView filter={one("status")} canEdit={editor} />
-        : <Board team={team} mine={mine ? user.id : null} killed={view === "killed"} qs={qs} />}
+      {data.view === "codes" ? <CodesView filter={data.status ?? undefined} canEdit={editor} data={data} />
+        : <Board data={data} qs={qs} />}
     </div>
   );
 }
 
-async function Board({ team, mine, killed, qs }: {
-  team: string | null; mine: string | null; killed: boolean; qs: (p: Record<string, string | null>) => string;
+function Board({ data, qs }: {
+  data: BoardPayload; qs: (p: Record<string, string | null>) => string;
 }) {
-  const [items, teams] = await Promise.all([listPipeline({ team, mine, killed }), getTeams()]);
-  const p4Codes = items.filter((i) => i.stage === "p4" && i.code).map((i) => i.code!);
-  const [images, evals, cover] = await Promise.all([
-    signImages(items.map((i) => i.image_paths[0]).filter(Boolean)),
-    getEvaluationsByProduct(items.filter((i) => i.stage === "p4" || i.stage === "p5").map((i) => i.id)),
-    channelCoverage(p4Codes),
-  ]);
-  const teamName = new Map(teams.map((t) => [t.id, t.name]));
-  const byStage = new Map<Stage, BoardCard[]>(STAGES.map((s) => [s, []]));
-  for (const i of items) byStage.get(i.stage)?.push(i);
+  const { team, mine, items, teams, images, evals, cover } = data;
+  const killed = data.view === "killed";
+  const teamName: Record<string, string> = Object.fromEntries(teams.map((t) => [t.id, t.name]));
+  const byStage = Object.fromEntries(STAGES.map((s) => [s, [] as BoardCard[]])) as Record<Stage, BoardCard[]>;
+  for (const i of items) byStage[i.stage]?.push(i);
+  const posted = (code: string | null | undefined) => (code ? cover.posted[code] ?? [] : []);
 
   const chip = (active: boolean) => `rounded-md px-2.5 py-1 ${active ? "bg-accent text-white" : "text-ink-2 hover:bg-grid"}`;
 
@@ -93,12 +105,11 @@ async function Board({ team, mine, killed, qs }: {
               <div key={s} className="flex flex-col gap-2 rounded-xl bg-page p-2">
                 <div className="flex items-center justify-between px-1" title={`Bước kế: ${STAGE_NEXT[s]}`}>
                   <span className="text-sm font-semibold">{STAGE_LABELS[s]}</span>
-                  <span className="text-xs text-ink-muted">{byStage.get(s)!.length}</span>
+                  <span className="text-xs text-ink-muted">{byStage[s].length}</span>
                 </div>
                 {s === "p4" && cover.channels.length > 0 && (() => {
-                  // Gọn: chỉ liệt kê kênh ĐÃ có video (nhiều → ít); kênh chưa có video gộp vào một mục thu gọn (hàng chục kênh toàn 0/N làm cột dài vô ích)
-                  const total = byStage.get("p4")!.length;
-                  const rows = cover.channels.map((c) => ({ c, on: byStage.get("p4")!.filter((i) => i.code && cover.posted.get(i.code)?.has(c.id)).length }));
+                  const total = byStage.p4.length;
+                  const rows = cover.channels.map((c) => ({ c, on: byStage.p4.filter((i) => i.code && posted(i.code).includes(c.id)).length }));
                   const used = rows.filter((r) => r.on > 0).sort((x, y) => y.on - x.on || x.c.name.localeCompare(y.c.name, "vi"));
                   const idle = rows.filter((r) => r.on === 0);
                   return (
@@ -120,7 +131,7 @@ async function Board({ team, mine, killed, qs }: {
                     </details>
                   );
                 })()}
-                <ShowMore>{byStage.get(s)!.map((i) => {
+                <ShowMore>{byStage[s].map((i) => {
                   const img = i.image_paths[0] ? images[i.image_paths[0]] : null;
                   const age = days(i.stage_at);
                   const status =
@@ -133,9 +144,9 @@ async function Board({ team, mine, killed, qs }: {
                     : i.stage === "p6" ? (i.win_qty ? `SL sản xuất ${fmtInt(i.win_qty)}` : "Đã duyệt thương mại hoá")
                     : null;
                   const warn = (i.stage === "p0" && i.approval === "rejected") || i.design?.status === "redo";
+                  const chPosted = posted(i.code);
                   return (
                     <Link key={i.id} href={`/rnd/${i.id}`} className="block space-y-1.5 rounded-lg border border-line bg-surface p-2 hover:border-accent">
-                      {/* Ảnh chiếm 1/3 bề rộng thẻ (bên TRÁI), chữ chiếm 2/3 (bên PHẢI) */}
                       <div className="grid grid-cols-3 items-start gap-2.5">
                         {img ? (
                           // eslint-disable-next-line @next/next/no-img-element -- URL ký tạm thời của Storage
@@ -151,8 +162,8 @@ async function Board({ team, mine, killed, qs }: {
                         <div className="flex items-center gap-1.5 text-2xs text-ink-2">
                           {evals[i.id] && <ResultBadge result={evals[i.id].result} size="xs" />}
                           {i.stage === "p4" && cover.channels.length > 0 && (
-                            <span title={cover.channels.map((c) => `${i.code && cover.posted.get(i.code)?.has(c.id) ? "✓" : "✗"} ${c.name}`).join(", ")}>
-                              {i.code && cover.posted.get(i.code)?.size ? `${cover.posted.get(i.code)!.size}/${cover.channels.length} kênh` : "Chưa lên video"}
+                            <span title={cover.channels.map((c) => `${i.code && chPosted.includes(c.id) ? "✓" : "✗"} ${c.name}`).join(", ")}>
+                              {i.code && chPosted.length ? `${chPosted.length}/${cover.channels.length} kênh` : "Chưa lên video"}
                             </span>
                           )}
                           {evals[i.id] && <span className="text-ink-muted" title="Số ngày kể từ video đầu">ngày {evals[i.id].days_elapsed}</span>}
@@ -160,7 +171,7 @@ async function Board({ team, mine, killed, qs }: {
                       )}
                       <div className="flex items-center justify-between gap-1 text-2xs text-ink-muted">
                         <span className="truncate" title={`${i.creator ?? "?"}${i.product_group ? ` · ${PRODUCT_GROUPS[i.product_group]}` : ""}`}>
-                          {(i.team_id && teamName.get(i.team_id)) || i.creator || "?"}
+                          {(i.team_id && teamName[i.team_id]) || i.creator || "?"}
                         </span>
                         {killed ? <span title={i.kill_reason ?? ""}>⛔ {i.killed_at ? fmtDate(i.killed_at) : ""}</span>
                           : age !== null && <span className={age > 7 && s !== "p6" ? "text-warn-ink" : ""} title="Số ngày ở mốc này">{age}n</span>}

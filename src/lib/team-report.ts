@@ -174,6 +174,7 @@ async function loadPoRaw(): Promise<{ cov: Record<string, PoCoverage>; lines: Po
     if (eta && eta < today) o.overdue = true;
     out[code] = o;
   }
+  lines.sort((a, b) => a.code.localeCompare(b.code) || a.po.localeCompare(b.po) || String(a.eta).localeCompare(String(b.eta)));
   return { cov: out, lines };
 }
 export const loadPo = () => cached<{ cov: Record<string, PoCoverage>; lines: PoLine[] }>("qldh-po", loadPoRaw);

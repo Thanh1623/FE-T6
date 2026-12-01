@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getCurrentUser } from "@/lib/session";
-import { buildWorkspace } from "@/lib/rnd-workspace";
-import { wsKeysFor, type WsKey } from "@/lib/rnd-workspace-types";
+import { nestGet, nestQueryPath, nestRndWorkspaceEnabled } from "@/lib/nest";
+import { localRndWorkspacePage } from "@/lib/rnd-workspace-page";
+import type { WsData } from "@/lib/rnd-workspace-types";
 
 // Dữ liệu các bảng R&D cho không gian làm việc phía trình duyệt (tải ngầm / làm mới ở nền).
 // Dùng route GET thay vì server action: Next xếp hàng server action nối tiếp nhau → tải nền sẽ chặn thao tác sửa ô.
@@ -9,11 +10,11 @@ import { wsKeysFor, type WsKey } from "@/lib/rnd-workspace-types";
 export async function GET(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
-  const asked = req.nextUrl.searchParams.get("keys")?.split(",") ?? [];
-  const allowed = wsKeysFor(user.role);
-  const keys = asked.length ? allowed.filter((k) => asked.includes(k)) : [...allowed];
+  const asked = req.nextUrl.searchParams.get("keys") ?? "";
   try {
-    const data = await buildWorkspace(user, keys as WsKey[]);
+    const data = nestRndWorkspaceEnabled()
+      ? await nestGet<WsData>(nestQueryPath("/rnd/workspace", asked ? { keys: asked } : {}))
+      : await localRndWorkspacePage(user, { keys: asked });
     return NextResponse.json(data, { headers: { "Cache-Control": "private, no-store" } });
   } catch (e) {
     console.error("[rnd/workspace]", e);

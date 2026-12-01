@@ -1,9 +1,6 @@
-import { loadSpuRules, loadVideoWinRules } from "@/lib/spu-rules";
 import { SHOW_FINANCE } from "@/lib/features";
 import Link from "next/link";
-import { canSeeProfit, isRndEditor, requireUser } from "@/lib/session";
-import { winNotices } from "@/lib/rnd-dashboard";
-import { rndDashboardCached, testCostReportCached } from "@/lib/rnd-dash-cache";
+import { requireUser } from "@/lib/session";
 import TestResults from "./TestResults";
 import StatCard from "./StatCard";
 import WinBanner from "./WinBanner";
@@ -13,22 +10,19 @@ import { TeamBreakdownTable } from "./TeamVideoTables";
 import PushTable from "./PushTable";
 import PotentialLists from "./PotentialLists";
 import SpuAlerts from "./SpuAlerts";
-import { loadFlowEvals } from "./flow-evals";
 import TestCostSection from "./TestCostSection";
 import RndTrafficTable from "./RndTrafficTable";
-import { rndTrafficCached } from "@/lib/rnd-channel-traffic";
-import { loadDashSpu } from "@/lib/spu-dash";
-import { loadLaunchWinFlagsByMarket, loadRollingWinByMarket } from "@/lib/spu-winflags";
 import { fmtRule } from "@/lib/kpi-constants";
-import { spuWinStats } from "@/lib/spu-win";
 import DashboardHero from "./DashboardHero";
 import FilterBar from "@/components/FilterBar";
 import ParamSelect from "@/components/ParamSelect";
-import { MARKET_OPTIONS, loadChannelMarkets, parseMarket } from "@/lib/channel-market";
-import { getTeams } from "@/lib/pipeline";
-import { limitAccounts, scopedPageIds, type TeamScope } from "@/lib/team-scope";
+import { MARKET_OPTIONS } from "@/lib/channel-market";
 import Info from "@/components/InfoTip";
-import { CHANNELS, daysBetween, todayVN, fmtInt, fmtMoneyShort, getAccounts, limitByTeams, parseFilters } from "@/lib/data";
+import { CHANNELS, fmtInt, fmtMoneyShort } from "@/lib/data";
+import { localRndDashboardPage } from "@/lib/rnd-dashboard-page";
+import {
+  asQuery, comparePage, nestGet, nestQueryPath, nestRndDashboardEnabled, stableJson,
+} from "@/lib/nest";
 
 
 // Dashboard R&D — theo LỨA mẫu sưu tầm trong kỳ (mọi khối cùng mẫu số)
@@ -120,9 +114,15 @@ function DimPie({ rows, missing }: { rows: DimRow[]; missing: number }) {
 export default async function RndDashboardPage({ searchParams }: PageProps<"/rnd/dashboard">) {
   const user = await requireUser();   // mọi vai trò xem được (số tiền ẩn theo quyền trong lib/rnd-dashboard)
   const sp = await searchParams;
-  const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
-  const isMedia = user.role === "media";   // Media: xem Báo cáo đẩy tồn + Báo cáo test mẫu (không có Báo cáo R&D)
-  const view = one("view") === "test" ? "test" : one("view") === "rnd" && !isMedia ? "rnd" : "overview";
+  const qsp = asQuery(sp as Record<string, unknown>);
+  const nestPath = nestQueryPath("/rnd/dashboard", qsp);
+  const data = nestRndDashboardEnabled()
+    ? await nestGet<Awaited<ReturnType<typeof localRndDashboardPage>>>(nestPath)
+    : await localRndDashboardPage(user, qsp);
+  const parity = qsp.check !== "2" ? null : nestRndDashboardEnabled()
+    ? { ok: stableJson(await localRndDashboardPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
+    : await comparePage(nestPath, data, "local");
+  const { view, isMedia } = data;
   const tab = (key: string, href: string, label: string, title: string) => (
     <Link href={href} aria-current={view === key ? "page" : undefined} className={`rounded px-3.5 py-1 text-xs font-semibold transition ${view === key ? "bg-surface text-ink-1 shadow-sm" : "text-ink-2 hover:text-ink-1"}`} title={title}>{label}</Link>
   );
@@ -136,59 +136,24 @@ export default async function RndDashboardPage({ searchParams }: PageProps<"/rnd
       <Link href="/rnd/test-codes" className="rounded-md border border-line bg-surface px-2.5 py-1 text-xs font-semibold text-ink-2 shadow-sm hover:border-accent hover:text-accent" title="Cấp mã SPU test không trùng cho Media">🏷️ Tạo mã SPU test</Link>
     </div>
   );
+  const banner = parity && (
+    <pre className={`overflow-auto rounded-lg p-3 text-xs ${parity.ok ? "bg-grid" : "bg-bad/10 text-bad"}`}>
+      {JSON.stringify(parity, null, 2)}
+    </pre>
+  );
   // Media: xem Báo cáo đẩy tồn (mặc định) và Báo cáo test mẫu (mã SPU test, lọc được theo team). Quản lý, R&D, Thiết kế 3D: thêm Báo cáo R&D
-  if (isMedia && view === "test") {
+  if (view === "test") {
     return (
       <div className="space-y-3">
-        <DashboardHero name={user.full_name} />
-        <TestResults sp={sp} user={user} lead={viewTabs} />
+        {banner}
+        <DashboardHero name={data.userName} />
+        <TestResults sp={sp} user={user} lead={viewTabs} banner={data.notices ? <WinBanner {...data.notices} /> : undefined} />
       </div>
     );
   }
-  const team = one("team") ?? null;
-  // Luồng Media: bộ lọc nằm cùng hàng với các tab chế độ xem (bên phải), giống luồng R&D; banner Win nằm dưới hàng đó
-  if (one("view") === "test") return <div className="space-y-3"><DashboardHero name={user.full_name} /><TestResults sp={sp} user={user} lead={viewTabs} banner={<WinBanner {...await winNotices(team)} />} /></div>;
-  // Bộ lọc dùng chung (FilterBar): khoảng ngày · team · Page · kênh bán — ghi vào URL
-  const f = parseFilters(sp);
-  const market = parseMarket(one("market"));   // Thị trường: Tất cả / Trong nước (mặc định) / Nước ngoài — lọc theo KÊNH (sales.channel_market, migration 102)
-  // Các khối không phụ thuộc nhau bắt đầu tải NGAY (song song), thay vì chờ từng bước — mỗi bước nối đuôi tốn thêm ~1 lượt hỏi database
-  const canSeeCost = isRndEditor(user) || canSeeProfit(user) || user.is_team_lead;   // chi phí: cùng quyền xem giá vốn
-  const pSpu = loadSpuRules();   // ngưỡng phân loại SPU (số SPU thật đọc qua lib/spu-dash: bảng tổng hợp hoặc tính trực tiếp)
-  const isRndView = one("view") === "rnd";
-  // Báo cáo R&D và Báo cáo đẩy tồn dùng hai bộ số liệu khác nhau: mỗi chế độ chỉ tải phần của mình (trước đây chế độ nào cũng tải cả hai)
-  const pDash = isRndView ? rndDashboardCached(user, { from: f.from, to: f.to, teams: f.teams, market }) : Promise.resolve(null);
-  const pCost = isRndView && canSeeCost ? testCostReportCached({ from: f.from, to: f.to, teams: f.teams, market }) : Promise.resolve(null);
-  const pVideoWin = loadVideoWinRules();
-  const pFlow = isRndView ? loadFlowEvals(f) : Promise.resolve(null);
-  const pTraffic = isRndView ? rndTrafficCached(f.from, f.to, market).catch(() => null) : Promise.resolve(null);   // traffic kênh R&D mọi nền tảng; lỗi thì ẩn mục, không làm hỏng cả trang
-  // Báo cáo đẩy tồn: MỌI tài khoản xem được số liệu tổng toàn công ty; muốn xem riêng team mình thì tự lọc Team / Page ở bộ lọc (không giới hạn theo team của người xem)
-  const scope: TeamScope = { limited: false, teamId: user.team_id, teamName: null, channelIds: [] };
-  const [teams, rawAccounts] = await Promise.all([getTeams(true), getAccounts()]);
-  const accounts = limitByTeams(limitAccounts(rawAccounts.filter((a) => a.platform === "facebook" || a.platform === "instagram" || a.platform === "tiktok"), scope), f);
-  const pageIdsBase = scopedPageIds(f, accounts, scope);   // lọc team thì không bao giờ là "toàn hệ thống"
-  // Thị trường: các khối đọc theo Page (thẻ S, video theo team / nhóm hàng…) chỉ giữ kênh thuộc thị trường đang chọn (giao với Page / team đã lọc).
-  // Cờ Win Traffic thì chấm RIÊNG từng thị trường rồi hợp lại (lib/spu-winflags: …ByMarket): "Tất cả" = đạt ở ÍT NHẤT MỘT thị trường, không cộng gộp.
-  const markets = await loadChannelMarkets();
-  const poolIds = rawAccounts.map((a) => a.id);
-  const pageIds = market === "all" ? pageIdsBase : (pageIdsBase ?? poolIds).filter((id) => (markets[id] ?? "vn") === market);
+  const { filters: f, market, teams, accounts, win, costReport, rndTraffic, videoWin, spuRules, monthly } = data;
+  const dash = data.dash!, d = data.d!, flow = data.flow!;
   const qs = new URLSearchParams(Object.entries(sp).filter(([, v]) => typeof v === "string") as [string, string][]).toString();
-  const spuRules = await pSpu;
-  const periodDays = Math.max(1, daysBetween(f.from, f.to)), periodEnd = Math.max(0, daysBetween(f.to, todayVN()) - 1);
-  const teamNames = teams.filter((t) => f.teams.includes(t.id)).map((t) => t.name);   // video / số bán ghi team theo tên
-  // Số liệu SPU của Dashboard (thẻ S0, cơ cấu video, trạng thái tồn kho, cảnh báo) — MỘT lượt gọi: đường nhanh = hàm SQL đọc bảng tổng hợp, đường cũ = tính trực tiếp (lib/spu-dash.ts)
-  // Báo cáo đẩy tồn: số liệu SPU và thống kê Win chạy SONG SONG (thống kê Win chỉ chờ trạng thái tồn ở bước cuối). Báo cáo R&D không cần số liệu SPU.
-  // QUY TẮC WIN duy nhất (trang KPI, dùng chung với trang Theo dõi đẩy hàng): tính trong kỳ + Page + kênh bán đang lọc, lưu đệm 5 phút
-  const videoWinRule = await pVideoWin;
-  // Báo cáo R&D: cột "Đánh giá SP" của bảng đẩy hàng dùng cùng cờ Win (cấp SPU) với trang Theo dõi đẩy hàng
-  const rndWinP = isRndView ? (codes: string[]) => loadLaunchWinFlagsByMarket({ codes, from: new Date(Date.parse(todayVN()) - 400 * 86_400_000).toISOString().slice(0, 10), to: todayVN(), pageIds: pageIdsBase, poolIds, markets, market, channels: f.channels, rules: spuRules.win }) : null;   // SP R&D mới: theo mốc video đầu tiên từ trước đến nay
-  const dashP = isRndView ? null : loadRollingWinByMarket({ pageIds: pageIdsBase, poolIds, markets, market, channels: f.channels, rules: spuRules.win })
-    .then((winFlags) => loadDashSpu({ today: todayVN(), days: periodDays, endAge: periodEnd, teams: teamNames, pageIds, rules: spuRules, limit: 8, win: winFlags }));
-  const [dashN, dN, win, costReport] = await Promise.all([
-    dashP,
-    pDash,
-    spuWinStats({ from: f.from, to: f.to, teams: f.teams, pageIds, channels: f.channels, winRules: spuRules.win, videoWin: videoWinRule, winFlags: rndWinP ?? undefined, stockInfo: dashP ? dashP.then((x) => ({ stockStatus: x.stockStatus, s1Codes: x.s1Codes })) : undefined }),
-    pCost,
-  ]);
   // Danh sách SPU của một trạng thái ở trang Theo dõi SPU: giữ NGUYÊN bộ lọc đang áp dụng (kỳ, team, Page, kênh bán, kho, nhóm hàng) — cùng tham số URL với bộ lọc dùng chung
   const spuListHref = (status: string | null) => {
     const p = new URLSearchParams();
@@ -204,13 +169,11 @@ export default async function RndDashboardPage({ searchParams }: PageProps<"/rnd
     p.set("stage", stage); if (here) p.set("here", "1");
     return `/rnd/milestone?${p}`;
   };
-  const monthly = daysBetween(f.from, f.to) >= 28 && daysBetween(f.from, f.to) <= 31;   // đang xem ~1 tháng → so với mục tiêu 10 mẫu / tháng
-  const [videoWin, flowN, rndTraffic] = await Promise.all([pVideoWin, pFlow, pTraffic]);
-  // Mỗi chế độ chỉ dùng phần số liệu đã tải cho mình (chế độ kia để null và không bao giờ được đọc)
-  const dash = dashN!, d = dN!, flow = flowN!;
+  const isRndView = view === "rnd";
   return (
     <div className="keep-tbl space-y-3">
-      <DashboardHero name={user.full_name} />
+      {banner}
+      <DashboardHero name={data.userName} />
       {/* Kiểu trang QLHN: tab chế độ xem, rồi một thẻ lọc gọn (khoảng ngày · team · Page · kênh bán) */}
       {viewTabs}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-line bg-surface px-2.5 py-2 text-xs shadow-sm [&_.h-\[34px\]]:h-8 [&_.h-\[34px\]]:rounded-md [&_.text-sm]:text-xs!"

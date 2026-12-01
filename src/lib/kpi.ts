@@ -60,10 +60,17 @@ export async function listSessions(productId: string) {
 // Phiên gần nhất của mỗi mẫu (đang chạy hoặc đã kết thúc) — cho thẻ danh sách
 export async function latestSessions(productIds: string[]) {
   if (!productIds.length) return {} as Record<string, Session>;
-  const { data, error } = await sb.rnd().from("test_sessions").select("*, decisions(result, decided_at)")
-    .in("product_id", productIds).order("created_at", { ascending: false });
-  if (error) throw error;
+  // ponytail: PostgREST .in() URL vỡ ~1000 uuid (Bad Request). Ceiling: 200/lần; fetchAll nếu >1000 session/sản phẩm.
+  const rows: SessionRaw[] = [];
+  for (let i = 0; i < productIds.length; i += 200) {
+    const chunk = productIds.slice(i, i + 200);
+    const { data, error } = await sb.rnd().from("test_sessions").select("*, decisions(result, decided_at)")
+      .in("product_id", chunk).order("created_at", { ascending: false });
+    if (error) throw error;
+    rows.push(...((data ?? []) as SessionRaw[]));
+  }
+  rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
   const out: Record<string, Session> = {};
-  for (const s of (data as SessionRaw[]).map(withResult)) out[s.product_id] ??= s;
+  for (const s of rows.map(withResult)) out[s.product_id] ??= s;
   return out;
 }

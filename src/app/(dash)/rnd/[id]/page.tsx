@@ -9,19 +9,15 @@ import ProductImagesCard from "@/components/rnd/ProductImagesCard";
 import { Chip } from "@/components/grid/Cells";
 import type { Opt } from "@/lib/rnd-options";
 import RndForm from "@/components/rnd/RndForm";
-import { canApprove, canSeeProfit, isRndEditor, profileNames, requireUser } from "@/lib/session";
-import { loadCodeLinks, lifecycleOf } from "@/lib/code-links";
-import { isTestCode } from "@/lib/tags";
+import { canSeeProfit, requireUser } from "@/lib/session";
 import LinkSpu from "../test-codes/LinkSpu";
 import RndStats from "@/components/rnd/RndStats";
 import InlineField from "@/components/rnd/InlineField";
 import { InfoEditBar, InfoEditProvider } from "@/components/rnd/InfoEdit";
 import CommercialPanel, { commercialHint } from "@/components/rnd/CommercialPanel";
-import { evaluateCommercial } from "@/lib/commercial-eval";
 import { saveCommercialInputs } from "../commercial-actions";
 import ProductVideos from "@/components/rnd/ProductVideos";
 import ProductChat from "@/components/rnd/ProductChat";
-import { loadProductMessages } from "@/lib/product-chat";
 import RndHero from "@/components/rnd/RndHero";
 import TestPanel from "@/components/rnd/TestPanel";
 import EvaluationPanel from "@/components/rnd/EvaluationPanel";
@@ -31,19 +27,19 @@ import ControlPanel from "@/components/pipeline/ControlPanel";
 import CollectionForm from "@/components/pipeline/CollectionForm";
 import SkuPanel from "@/components/pipeline/SkuPanel";
 import Journey from "@/components/pipeline/Journey";
-import { HANDOFF_STATUS, latestHandoff } from "@/lib/handoff";
-import { sb } from "@/lib/supabase/admin";
-import { getEvaluation } from "@/lib/eval/data";
-import { listGoals, listSessions, listTemplates } from "@/lib/kpi";
-import { getCardStats, getFieldSuggestions, getProductVideos, getRndHistory, getRndProduct, signImages } from "@/lib/rnd";
+import { HANDOFF_STATUS } from "@/lib/handoff";
 import { flagged, normOrderStatus } from "@/lib/rnd-options";
-import { getPipelineDetail, getRndOptions, getTeams, type PipelineItem } from "@/lib/pipeline";
+import { type PipelineItem } from "@/lib/pipeline";
 import { RND_FIELD_LABELS, RND_STATUS } from "@/lib/rnd-constants";
+import { localRndDetailPage } from "@/lib/rnd-detail-page";
+import {
+  asQuery, comparePage, nestGet, nestQueryPath, nestRndDetailEnabled, stableJson,
+} from "@/lib/nest";
 import {
   COLLECTION_LABELS, PRODUCT_GROUPS, STAGE_LABELS,
   type ProductGroup, type Stage,
 } from "@/lib/pipeline-constants";
-import { fmtDateTime, fmtInt, getAccounts, getProductInfo, todayVN } from "@/lib/data";
+import { fmtDateTime, fmtInt, todayVN } from "@/lib/data";
 import { confirmResult, startTest, updateRndProduct } from "../actions";
 import { updateCollection } from "../pipeline-actions";
 
@@ -111,58 +107,31 @@ function Group({ title, icon, children, compact = false }: { title: string; icon
 export default async function RndDetailPage({ params, searchParams }: PageProps<"/rnd/[id]">) {
   const user = await requireUser();
   const { id } = await params;
-  const { created, tab: tabParam } = await searchParams;
-  if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
-  const product = await getRndProduct(id);
-  if (!product) notFound();
+  const sp = await searchParams;
+  const qsp = { ...asQuery(sp as Record<string, unknown>), id };
+  const nestPath = nestQueryPath("/rnd/detail", qsp);
+  const data = nestRndDetailEnabled()
+    ? await nestGet<Awaited<ReturnType<typeof localRndDetailPage>>>(nestPath)
+    : await localRndDetailPage(user, qsp);
+  if (data.notFound) notFound();
+  const parity = qsp.check !== "2" ? null : nestRndDetailEnabled()
+    ? { ok: stableJson(await localRndDetailPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
+    : await comparePage(nestPath, data, "local");
+  const {
+    created, tabParam, product, history, signed, suggestions, stats, catalog, sessions, goals, templates,
+    accounts, videos, evaluation, handoff, decision: d, archived, oldDecs, myLinks, lifecycles, pipe, teams,
+    options, designSigned, names, commercial, chat, pickList, editor, viewer, approver, inPipeline,
+  } = data;
   const pi = product as unknown as PipelineItem;
-  const inPipeline = !!pi.stage;
-
-  const [history, signed, suggestions, stats, catalog, sessions, goals, templates, accounts, videos] = await Promise.all([
-    getRndHistory(id), signImages(product.image_paths), getFieldSuggestions(),
-    getCardStats([pi]), getProductInfo(product.code ? [product.sapo_code ?? product.code] : []),
-    listSessions(id), listGoals(), listTemplates(), getAccounts(), !tabParam || tabParam === "overview" ? getProductVideos(pi) : Promise.resolve([]),
-  ]);
-  const [evaluation, handoff, { data: dec }] = await Promise.all([
-    product.code ? getEvaluation(product.code) : null, latestHandoff(id),
-    sb.rnd().from("current_decisions").select("result, suggested, note, decided_at, decided_by").eq("product_id", id).maybeSingle(),
-  ]);
-  const d = dec as { result: "win" | "win_traffic" | "win_sp" | "fail"; suggested: string | null; note: string | null; decided_at: string; decided_by: string | null } | null;
-  // Đề xuất đổi sau khi duyệt → mẫu đã FAIL vẫn được duyệt lại (WIN sẽ mở lại mẫu)
   const drift = !!d && !!evaluation && evaluation.result !== "testing" && evaluation.result !== d.result && evaluation.result !== d.suggested;
-
-  // Lịch sử mã: kết luận cũ của cùng mã trước khi mẫu này nhận mã (migration 017; chưa chạy thì bỏ qua)
-  const { data: archived } = await sb.rnd().from("products").select("id, archived_code, created_at").eq("merged_into", id);
-  const { data: oldDecs } = archived?.length
-    ? await sb.rnd().from("decisions").select("id, result, note, decided_at, decided_by").in("product_id", archived.map((a) => a.id)).order("decided_at", { ascending: false })
-    : { data: [] };
   const pageName = (pid: string) => accounts.find((a) => a.id === pid)?.name ?? pid;
   const pages = accounts.filter((a) => a.platform === "facebook").map(({ id: pid, name }) => ({ id: pid, name }));
-  // Mẫu Media (mã SPU test): mã SPU thương mại đã gắn + so sánh giai đoạn test / thương mại
-  const myLinks = product.code && isTestCode(product.code) ? (await loadCodeLinks()).filter((l) => l.product_id === id) : null;
-  const lifecycles = myLinks ? await Promise.all(myLinks.map(lifecycleOf)) : [];
-  const editor = isRndEditor(user);
-  const chatP = loadProductMessages(id).catch(() => null);   // chat trao đổi: tải song song với các khối khác (null = chưa chạy migration 048)
-  const viewer = user.role === "media";   // Media chỉ xem để lấy source: không giá vốn, không thao tác quy trình
-  const approver = canApprove(user, pi.team_id ?? null);
   const salesCode = product.code ? (product.sapo_code ?? product.code).toUpperCase() : null;
-
-  // Quy trình: việc 3D / mẫu / media + người liên quan
-  const pipe = inPipeline ? await getPipelineDetail(id) : null;
-  const [teams, options, designSigned] = inPipeline ? await Promise.all([
-    getTeams(true), getRndOptions(), signImages(pipe!.design?.image_paths ?? []),
-  ]) : [[], null, {} as Record<string, string>];
-  const names = await profileNames([
-    d?.decided_by, ...(oldDecs ?? []).map((x) => x.decided_by), pi.approved_by, pi.created_by, pipe?.design?.assignee_id, ...(pipe?.media ?? []).map((m) => m.assignee_id),
-    ...(pipe?.samples ?? []).map((s) => s.created_by),
-  ]);
-  const nm = (x: string | null | undefined) => (x ? names.get(x) ?? null : null);
+  const nm = (x: string | null | undefined) => (x ? names[x] ?? null : null);
   const canWork = editor || pi.created_by === user.id;
   const opened = inPipeline && pi.stage !== "p0" && !pi.killed_at;
 
   // ---------- Bố cục: đầu trang 1 hàng · tab nội dung · cột phải chỉ để thao tác ----------
-  // Đánh giá thương mại hoá: chỉ mẫu mới trong quy trình R&D (mẫu R&D + mẫu Media test đã vào R&D), từ P4 trở đi; số tiền → Quản lý / R&D / trưởng team
-  const commercial = inPipeline && !viewer && (editor || canSeeProfit(user) || approver) && stageIndex(pi.stage) >= stageIndex("p4") ? await evaluateCommercial(id) : null;
   const TABS: [string, string][] = [["overview", "Tổng quan"]];
   if (commercial) TABS.push(["commercial", "Đánh giá TMH"]);
   if (inPipeline && !viewer) TABS.push(["journey", "Hành trình"]);
@@ -181,11 +150,9 @@ export default async function RndDetailPage({ params, searchParams }: PageProps<
   const sampleOther = liveOrders.reduce((t, o) => t + (o.cost_other ?? 0), 0);
     const card = "rounded-lg border border-line bg-surface p-4";
   const hasActions = !viewer && (inPipeline || !!product.code);
-  const chat = await chatP;
   const daysAt = daysSince(pi.stage_at);
   // File 3D = của việc vẽ 3D; Link source = kho Source của mẫu, chưa có thì link drive của yêu cầu media đã nhập
   // Màu nhãn Dòng SP / Chất liệu / Loại đá theo màu đã chọn trong trình đơn cấu hình (giống các bảng)
-  const pickList = options ?? await getRndOptions();
   const link3d = pipe?.design?.file_url ?? null;
   // Sửa trực tiếp ngay trên trang (cùng quyền như sửa ở bảng): mẫu trong quy trình, người sưu tầm / R&D / Quản lý; Media chỉ xem
   const inline = inPipeline && !viewer && (editor || pi.created_by === user.id);
@@ -198,6 +165,11 @@ export default async function RndDetailPage({ params, searchParams }: PageProps<
 
   return (
     <div className="space-y-3">
+      {parity && (
+        <pre className={`overflow-auto rounded-lg p-3 text-xs ${parity.ok ? "bg-grid" : "bg-bad/10 text-bad"}`}>
+          {JSON.stringify(parity, null, 2)}
+        </pre>
+      )}
       <RndHero cover={cover ?? null} name={product.name} code={product.code ?? null} stCode={pi.st_code ?? null} inPipeline={inPipeline}
         stage={pi.stage} killed={!!pi.killed_at} approval={pi.approval ?? null} team={team} group={pi.product_group ?? null}
         fromMedia={pi.entry_source === "media"} createdAt={pi.created_at} createdBy={nm(pi.created_by)} approvedAt={pi.approved_at ?? null}
