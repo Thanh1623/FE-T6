@@ -10,7 +10,8 @@
     "fb:check": "node --env-file=.env.local scripts/fb-check.mjs",
     "create-admin": "node --env-file=.env.local scripts/create-admin.mjs",
     "test": "node scripts/test-rules.mts && node scripts/test-paging.mts",
-    "build:core": "node packages/ncptsp-core/build.mjs && node packages/ncptsp-core/build-auth.mjs && node packages/ncptsp-core/build-spu-summary.mjs && node packages/ncptsp-core/build-videos.mjs"
+    "build:core": "node packages/ncptsp-core/build.mjs && node packages/ncptsp-core/build-auth.mjs && node packages/ncptsp-core/build-spu-summary.mjs && node packages/ncptsp-core/build-videos.mjs",
+    "sync:core": "pnpm run build:core && node packages/ncptsp-core/sync-to-be.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

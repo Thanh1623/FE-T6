@@ -1,0 +1,32 @@
+import { cpSync, existsSync, mkdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const FILES = [
+  "sync-bundle.cjs",
+  "sync-auth.cjs",
+  "spu-summary-bundle.cjs",
+  "videos-bundle.cjs",
+];
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const srcDist = path.join(here, "dist");
+const destDir = process.env.NCPTSP_BE_CORE
+  ? path.join(process.env.NCPTSP_BE_CORE, "dist")
+  : path.resolve(here, "../../../../BE_T6/packages/core/dist");
+
+if (!existsSync(path.dirname(destDir))) {
+  console.log("sync-to-be: bỏ qua — không thấy", path.dirname(destDir));
+  process.exit(0);
+}
+
+mkdirSync(destDir, { recursive: true });
+for (const f of FILES) {
+  const src = path.join(srcDist, f);
+  if (!existsSync(src)) {
+    console.error("Thiếu", src, "— chạy pnpm run build:core trước");
+    process.exit(1);
+  }
+  cpSync(src, path.join(destDir, f));
+}
+console.log("sync-to-be: copied →", destDir);
