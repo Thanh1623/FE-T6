@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { supabaseAuth } from "@/lib/supabase/server";
 import { sb } from "@/lib/supabase/admin";
 
+export const maxDuration = 30;
+
 export async function login(form: FormData) {
   const email = String(form.get("email") ?? "").trim().toLowerCase();
   const password = String(form.get("password") ?? "");
@@ -18,19 +20,27 @@ export async function login(form: FormData) {
   if (error && ((error.status ?? 0) >= 500 || error.code === "request_timeout" || error.code === "unexpected_failure" || /timeout|deadline|fetch failed|network/i.test(error.message))) redirect("/login?error=busy");
   if (error || !data.user) redirect("/login?error=1");
 
-  const { nestGet, nestMeEnabled } = await import("@/lib/nest");
+  const { nestApiUrl, nestMeEnabled } = await import("@/lib/nest");
   if (nestMeEnabled()) {
     const token = data.session?.access_token;
     if (!token) { await auth.auth.signOut(); redirect("/login?error=1"); }
+    const base = nestApiUrl();
     try {
-      const gate = await nestGet<{ status: "ok" | "pending" | "locked" }>("/me/gate", token);
+      // Timeout: Vercel retry cùng token Turnstile (1 lần) → lỗi captcha giả. Source cũ không gọi Nest.
+      const res = await fetch(`${base}/api/me/gate`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!res.ok) throw new Error(`gate ${res.status}`);
+      const gate = (await res.json()) as { status: "ok" | "pending" | "locked" };
       if (gate.status !== "ok") {
         await auth.auth.signOut();
         redirect(gate.status === "pending" ? "/login?error=pending" : "/login?error=locked");
       }
     } catch {
       await auth.auth.signOut();
-      redirect("/login?error=locked");
+      redirect("/login?error=busy");
     }
     redirect("/");
   }

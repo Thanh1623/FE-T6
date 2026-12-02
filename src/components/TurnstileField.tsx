@@ -16,6 +16,7 @@ export default function TurnstileField({ siteKey }: { siteKey: string }) {
       sitekey: siteKey,
       theme: "auto",
       language: "vi",
+      "response-field": false,
       callback: (t: string) => setToken(t),
       "expired-callback": () => setToken(""),
       "error-callback": () => setToken(""),
@@ -48,6 +49,7 @@ declare global {
           sitekey: string;
           theme?: string;
           language?: string;
+          "response-field"?: boolean;
           callback?: (token: string) => void;
           "expired-callback"?: () => void;
           "error-callback"?: () => void;
