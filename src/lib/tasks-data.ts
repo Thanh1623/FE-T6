@@ -1,6 +1,6 @@
 import "server-only";
 import { myQueue, type QueueEntry } from "@/lib/pipeline";
-import { comparePage, nestGet, nestTasksEnabled, stableJson } from "@/lib/nest";
+import { comparePage, nestOrLocal, nestTasksEnabled, nestThin, stableJson } from "@/lib/nest";
 import type { CurrentUser } from "@/lib/session";
 
 export type TaskQueueGroup = { title: string; items: QueueEntry[]; passive?: boolean };
@@ -16,11 +16,11 @@ export async function localTasks(user: CurrentUser): Promise<TasksPayload> {
 }
 
 export async function loadTasks(user: CurrentUser): Promise<TasksPayload> {
-  if (nestTasksEnabled()) return nestGet<TasksPayload>("/tasks");
-  return localTasks(user);
+  return nestOrLocal(nestTasksEnabled(), "/tasks", () => localTasks(user));
 }
 
 export async function compareTasks(user: CurrentUser) {
+  if (nestThin()) return { ok: true as const, via: "nest-all" };
   const local = await localTasks(user);
   const via = nestTasksEnabled() ? "nest-flag" : "local";
   const compared = await comparePage("/tasks", local, via);

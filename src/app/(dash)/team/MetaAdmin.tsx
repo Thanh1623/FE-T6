@@ -4,7 +4,7 @@ import TeamSelect from "./TeamSelect";
 import { fmtDate, fmtDateTime } from "@/lib/data";
 import { OPTIONAL_SCOPES, REQUIRED_SCOPES, TOKEN_LABELS, type TokenSource, type TokenStatus } from "@/lib/meta/token";
 import { localMetaAdminPage } from "@/lib/meta-admin-page";
-import { nestGet, nestTeamEnabled } from "@/lib/nest";
+import { nestOrLocal, nestTeamEnabled } from "@/lib/nest";
 import { requireUser } from "@/lib/session";
 
 // Kênh có last_seen_at cũ hơn lần quét mới nhất > 2 ngày → token không còn quyền với kênh đó
@@ -13,9 +13,7 @@ const STALE_MS = 2 * 86_400_000;
 // Quản trị token Meta (chỉ Quản lý): trạng thái token, quét lại danh sách kênh, kênh nào phát hiện qua token nào
 export default async function MetaAdmin() {
   const user = await requireUser(["admin"]);
-  const data = nestTeamEnabled()
-    ? await nestGet<Awaited<ReturnType<typeof localMetaAdminPage>>>("/team/meta-admin")
-    : await localMetaAdminPage(user);
+  const data = await nestOrLocal(nestTeamEnabled(), "/team/meta-admin", () => localMetaAdminPage(user));
   const { tokens, logs, teams, migrated, channels } = data;
   const hasToken = new Set(data.tokenChannelIds);
   const lastSeenMax = Math.max(0, ...channels.map((c) => (c.last_seen_at ? Date.parse(c.last_seen_at) : 0)));

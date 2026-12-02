@@ -4,7 +4,7 @@ import { fmtDate } from "@/lib/data";
 import { STAGES, STAGE_LABELS, type Stage } from "@/lib/pipeline-constants";
 import { localRndMilestonePage } from "@/lib/rnd-milestone-page";
 import {
-  asQuery, comparePage, nestGet, nestQueryPath, nestRndMilestoneEnabled, stableJson,
+  asQuery, nestOrLocal, nestQueryPath, nestRndMilestoneEnabled, pageParity,
 } from "@/lib/nest";
 
 // Danh sách mẫu sau một con số của thẻ P0–P6 ở Dashboard R&D (cùng bộ số liệu, cùng kỳ + team đang lọc):
@@ -22,12 +22,8 @@ export default async function MilestonePage({ searchParams }: { searchParams: Pr
   const sp = await searchParams;
   const qsp = asQuery(sp as Record<string, unknown>);
   const nestPath = nestQueryPath("/rnd/milestone", qsp);
-  const data = nestRndMilestoneEnabled()
-    ? await nestGet<Awaited<ReturnType<typeof localRndMilestonePage>>>(nestPath)
-    : await localRndMilestonePage(user, qsp);
-  const parity = qsp.check !== "2" ? null : nestRndMilestoneEnabled()
-    ? { ok: stableJson(await localRndMilestonePage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
-    : await comparePage(nestPath, data, "local");
+  const data = await nestOrLocal(nestRndMilestoneEnabled(), nestPath, () => localRndMilestonePage(user, qsp));
+  const parity = await pageParity(qsp.check, nestRndMilestoneEnabled(), nestPath, data, () => localRndMilestonePage(user, qsp));
   const { filters: f, stage, here, asList, list, thumbs, stageCounts } = data;
 
   const keep = (patch: Record<string, string | null>) => {

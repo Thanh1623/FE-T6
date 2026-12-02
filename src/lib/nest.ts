@@ -1,5 +1,6 @@
 import "server-only";
 import { supabaseAuth } from "@/lib/supabase/server";
+import { nestAllFromEnv, thinPageParity, type ThinParity } from "@/lib/nest-thin";
 
 /** Next RSC → Nest. Flag `USE_NEST_<MODULE>=1` (TASKS, SPU, …). Off by default. */
 export function nestApiUrl(): string | null {
@@ -9,7 +10,12 @@ export function nestApiUrl(): string | null {
 }
 
 export function nestAllEnabled(): boolean {
-  return process.env.USE_NEST_ALL === "1" && !!nestApiUrl();
+  return nestAllFromEnv(process.env.USE_NEST_ALL, nestApiUrl());
+}
+
+/** Phase 9: Next is a cookie shell — no local DB fallback on the request path. */
+export function nestThin(): boolean {
+  return nestAllEnabled();
 }
 
 export function nestModuleEnabled(module: string): boolean {
@@ -182,8 +188,53 @@ function unwrapMutResult<T>(result: { $redirect?: string; $ok?: boolean } & T): 
   return result;
 }
 
+export async function nestOrLocal<T>(
+  enabled: boolean,
+  path: string,
+  local: () => Promise<T>,
+): Promise<T> {
+  if (enabled) return nestGet<T>(path);
+  if (nestThin()) throw new Error("USE_NEST_ALL: không fallback local");
+  return local();
+}
+
+export async function nestOrLocalPublic<T>(
+  enabled: boolean,
+  path: string,
+  local: () => Promise<T>,
+): Promise<T> {
+  if (enabled) return nestPublicGet<T>(path);
+  if (nestThin()) throw new Error("USE_NEST_ALL: không fallback local");
+  return local();
+}
+
+export type PageParity = ThinParity;
+
+/** `?check=2` compares Nest ↔ local. Thin runtime skips local (service-role is gone). */
+export async function pageParity<T>(
+  check: string | undefined,
+  enabled: boolean,
+  path: string,
+  data: T,
+  local: () => Promise<T>,
+): Promise<PageParity | null> {
+  const skipped = thinPageParity(check, nestThin());
+  if (skipped !== undefined) return skipped;
+  if (enabled) {
+    try {
+      return { ok: stableJson(await local()) === stableJson(data), via: "nest-flag" };
+    } catch (e) {
+      return { ok: false, via: "nest-flag", error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+  return comparePage(path, data, "local");
+}
+
 export async function viaNest<T>(module: string, op: string, args: unknown[], local: () => Promise<T>): Promise<T> {
-  if (!nestMutEnabled(module)) return local();
+  if (!nestMutEnabled(module)) {
+    if (nestThin()) throw new Error("USE_NEST_ALL: không fallback mutation local");
+    return local();
+  }
   const result = await nestPost<{ $redirect?: string; $ok?: boolean } & T>(`/mut/${module}/${op}`, { args: await encodeMutArgs(args) });
   if (result && typeof result === "object" && "$redirect" in result && typeof result.$redirect === "string") {
     const { redirect } = await import("next/navigation");
@@ -193,7 +244,10 @@ export async function viaNest<T>(module: string, op: string, args: unknown[], lo
 }
 
 export async function viaNestPublic<T>(op: string, args: unknown[], local: () => Promise<T>): Promise<T> {
-  if (!nestRegisterEnabled()) return local();
+  if (!nestRegisterEnabled()) {
+    if (nestThin()) throw new Error("USE_NEST_ALL: không fallback register local");
+    return local();
+  }
   const result = await nestPublicPost<{ $redirect?: string; $ok?: boolean } & T>("/register", { args: await encodeMutArgs(args) });
   if (result && typeof result === "object" && "$redirect" in result && typeof result.$redirect === "string") {
     const { redirect } = await import("next/navigation");

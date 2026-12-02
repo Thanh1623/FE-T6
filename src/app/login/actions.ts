@@ -34,6 +34,11 @@ export async function login(form: FormData) {
     redirect("/");
   }
 
+  if (process.env.USE_NEST_ALL === "1") {
+    await auth.auth.signOut();
+    redirect("/login?error=busy");
+  }
+
   // Tài khoản bị khoá hoặc chưa có hồ sơ vai trò → không cho vào
   // approved_at (migration 037): có → đã từng được duyệt (nay bị khoá) · null → vẫn đang chờ Quản lý duyệt. Chưa chạy migration → chỉ biết "chưa vào được"
   const first = await sb.core().from("profiles").select("is_active, approved_at").eq("id", data.user.id).maybeSingle();

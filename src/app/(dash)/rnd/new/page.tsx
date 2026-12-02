@@ -4,7 +4,7 @@ import CollectionForm from "@/components/pipeline/CollectionForm";
 import { requireUser } from "@/lib/session";
 import { localRndNewPage } from "@/lib/rnd-new-page";
 import {
-  asQuery, comparePage, nestGet, nestQueryPath, nestRndNewEnabled, stableJson,
+  asQuery, nestOrLocal, nestQueryPath, nestRndNewEnabled, pageParity,
 } from "@/lib/nest";
 import { createRndProduct } from "../actions";
 import { createCollection } from "../pipeline-actions";
@@ -16,12 +16,8 @@ export default async function NewRndPage({ searchParams }: PageProps<"/rnd/new">
   const sp = await searchParams;
   const qsp = asQuery(sp as Record<string, unknown>);
   const path = nestQueryPath("/rnd/new", qsp);
-  const data = nestRndNewEnabled()
-    ? await nestGet<Awaited<ReturnType<typeof localRndNewPage>>>(path)
-    : await localRndNewPage(user, qsp);
-  const parity = qsp.check !== "2" ? null : nestRndNewEnabled()
-    ? { ok: stableJson(await localRndNewPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
-    : await comparePage(path, data, "local");
+  const data = await nestOrLocal(nestRndNewEnabled(), path, () => localRndNewPage(user, qsp));
+  const parity = await pageParity(qsp.check, nestRndNewEnabled(), path, data, () => localRndNewPage(user, qsp));
   const { declare, suggestions, teams, code, teamId } = data;
   return (
     <div className="mx-auto max-w-3xl space-y-4">

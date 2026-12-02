@@ -19,9 +19,9 @@ import PushBoard from "./PushBoard";
 import { DailyChart } from "./Charts";
 import { OrderListTable, SpuStatTable, WinTable, type SpuClass, type SpuStatRow } from "./Lists";
 import { Delta, Hb, Pill, Spark, SpuCell, dm, nf, pct } from "./Parts";
-import { localQlhnPage, type QlhnPagePayload } from "@/lib/qlhn-page";
+import { localQlhnPage } from "@/lib/qlhn-page";
 import {
-  asQuery, comparePage, nestGet, nestQueryPath, nestQlhnEnabled, stableJson,
+  asQuery, nestOrLocal, nestQueryPath, nestQlhnEnabled, pageParity,
 } from "@/lib/nest";
 
 // QLHN — báo cáo theo team (CHỈ Quản lý). Thứ tự dashboard theo việc của người quản lý hàng hóa:
@@ -66,12 +66,8 @@ export default async function QlhnPage({ searchParams }: PageProps<"/qlhn">) {
   const sp = await searchParams;
   const qsp = asQuery(sp as Record<string, unknown>);
   const nestPath = nestQueryPath("/qlhn", qsp);
-  const data = nestQlhnEnabled()
-    ? await nestGet<QlhnPagePayload>(nestPath)
-    : await localQlhnPage(user, qsp);
-  const parity = qsp.check !== "2" ? null : nestQlhnEnabled()
-    ? { ok: stableJson(await localQlhnPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
-    : await comparePage(nestPath, data, "local");
+  const data = await nestOrLocal(nestQlhnEnabled(), nestPath, () => localQlhnPage(user, qsp));
+  const parity = await pageParity(qsp.check, nestQlhnEnabled(), nestPath, data, () => localQlhnPage(user, qsp));
 
   if ("empty" in data && data.empty) {
     return <div className="qlhn">{parityBox(parity)}<p>Chưa có team nào đang hoạt động.</p></div>;

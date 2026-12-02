@@ -9,7 +9,7 @@ import CodesView from "../CodesView";
 import ShowMore from "./ShowMore";
 import { localRndKanbanPage } from "@/lib/rnd-kanban-page";
 import {
-  asQuery, comparePage, nestGet, nestQueryPath, nestRndKanbanEnabled, stableJson,
+  asQuery, nestOrLocal, nestQueryPath, nestRndKanbanEnabled, pageParity,
 } from "@/lib/nest";
 import type { BoardCard } from "@/lib/pipeline";
 
@@ -24,12 +24,8 @@ export default async function PipelineBoardPage({ searchParams }: PageProps<"/rn
   const sp = await searchParams;
   const qsp = asQuery(sp as Record<string, unknown>);
   const nestPath = nestQueryPath("/rnd/kanban", qsp);
-  const data = nestRndKanbanEnabled()
-    ? await nestGet<KanbanPayload>(nestPath)
-    : await localRndKanbanPage(user, qsp);
-  const parity = qsp.check !== "2" ? null : nestRndKanbanEnabled()
-    ? { ok: stableJson(await localRndKanbanPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
-    : await comparePage(nestPath, data, "local");
+  const data = await nestOrLocal(nestRndKanbanEnabled(), nestPath, () => localRndKanbanPage(user, qsp));
+  const parity = await pageParity(qsp.check, nestRndKanbanEnabled(), nestPath, data, () => localRndKanbanPage(user, qsp));
   const view = data.view === "codes" || data.view === "killed" ? data.view : "board";
   const team = data.view === "codes" ? null : data.team;
   const mine = data.view === "codes" ? false : data.mine;

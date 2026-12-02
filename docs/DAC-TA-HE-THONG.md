@@ -15,21 +15,21 @@ Công cụ nội bộ cho shop trang sức (mã mẫu dạng `D0008`, `N0123`):
 | Thành phần | Chi tiết |
 |---|---|
 | Framework | **Next.js 16.3.8** (App Router) + React 19.2, TypeScript, Tailwind 4. ⚠ `AGENTS.md`: phiên bản này có breaking change — đọc `node_modules/next/dist/docs/` trước khi sửa code Next |
-| CSDL / Auth / Storage | Supabase (Postgres 17, Auth, Storage). Truy cập DB chỉ bằng `service_role` từ server (`src/lib/supabase/admin.ts`: `sb.core()/social()/sales()/rnd()`). Đăng nhập qua `@supabase/ssr` |
-| Hosting | Vercel (`vercel.json`: region `sin1`, không `crons`) + Nest worker (GitHub `WORKER_URL`) |
+| CSDL / Auth / Storage | Supabase (Postgres 17, Auth, Storage). **Prod thin (`USE_NEST_ALL=1`):** service_role chỉ trên Nest; Next không import `supabaseAdmin()`. Đăng nhập cookie `@supabase/ssr` trên Next, API verify JWT. Rollback: tắt ALL, gắn lại secret trên Next |
+| Hosting | Vercel Next (cookie shell, region `sin1`, không `crons`) + Nest API/worker (GitHub `WORKER_URL`) |
 | Lịch đồng bộ chính | GitHub Actions `.github/workflows/sync.yml` — `7 11,23 * * *` (06:07 và 18:07 VN) gọi Nest `WORKER_URL/api/cron/sync` với `Bearer CRON_SECRET`; có nút chạy tay `full`. Next cache: `POST /api/internal/revalidate` |
 | Thư viện | recharts (biểu đồ), xlsx (import tồn kho), cloudinary (ảnh), Cloudflare Turnstile (chống bot đăng ký/đăng nhập) |
 | Proxy | `src/proxy.ts`: làm mới phiên + chuyển `/login` nếu chưa đăng nhập (trừ `/login`, `/register`, `/privacy`, `/terms`, `/api/cron`, `/api/setup`) |
 | Cache | `unstable_cache` + tag (`src/lib/cache-tags.ts`, `bust()`); hồ sơ user cache 60s |
 
-Mô hình: **server components + server actions** (`actions.ts` cạnh mỗi trang), không có REST API công khai ngoài mục 6. Phân quyền kiểm ở từng trang/action (`requireUser` / `requireActionUser`, `src/lib/session.ts`).
+Mô hình **Phase 9 (Next thin):** RSC + server action là vỏ; đọc/ghi DB qua Nest REST (`nestOrLocal` / `viaNest`). Phân quyền: Next `requireUser` → `GET /api/me`; Nest Guard + `ACTION_ROLES`. Không SPA.
 
 ```
-Meta Graph / TikTok API ──► lib/sync ──► DB app (social.*)
+Meta Graph / TikTok API ──► Nest (@ncptsp/core sync) ──► DB app (social.*)
 Qlydonhang (đơn hàng/Sapo) ─► RPC fb_product_* ─► sales.daily_sales / sales.catalog
 (hoặc SALES_API_URL REST)
 social.posts.product_codes ⨝ sales.daily_sales ──► lib/eval (chấm KPI) ──► rnd.evaluations
-UI (Next) ◄── đọc DB bằng service_role, lọc theo vai trò/team
+UI (Next cookie shell) ──► Nest REST ──► DB service_role (lọc theo vai trò/team)
 ```
 
 ## 3. Vai trò & phân quyền

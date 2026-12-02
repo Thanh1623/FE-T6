@@ -16,7 +16,7 @@ import ResultBadge from "@/components/rnd/ResultBadge";
 import { requireUser } from "@/lib/session";
 import { KPI_TABS, localKpiPage } from "@/lib/kpi-page";
 import {
-  asQuery, comparePage, nestGet, nestKpiEnabled, nestQueryPath, stableJson,
+  asQuery, nestKpiEnabled, nestOrLocal, nestQueryPath, pageParity,
 } from "@/lib/nest";
 import type { AutoResult } from "@/lib/eval/rules";
 
@@ -45,12 +45,8 @@ export default async function KpiPage({ searchParams }: PageProps<"/kpi">) {
   const sp = await searchParams;
   const qsp = asQuery(sp as Record<string, unknown>);
   const path = nestQueryPath("/kpi", qsp);
-  const data = nestKpiEnabled()
-    ? await nestGet<Awaited<ReturnType<typeof localKpiPage>>>(path)
-    : await localKpiPage(user, qsp);
-  const parity = qsp.check !== "2" ? null : nestKpiEnabled()
-    ? { ok: stableJson(await localKpiPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
-    : await comparePage(path, data, "local");
+  const data = await nestOrLocal(nestKpiEnabled(), path, () => localKpiPage(user, qsp));
+  const parity = await pageParity(qsp.check, nestKpiEnabled(), path, data, () => localKpiPage(user, qsp));
   const { isAdmin, tab, templates, windowDays, evalCounts: counts, spuRules, spuCustom: custom, winCustom, commercialRules, commercialCustom, fresh, noImage, images, splits, receipts, youtube: ytRows, log } = data;
   const tabs = TABS.filter((x) => x.id !== "log" || isAdmin);
   const defaultOf = (goal: string) => templates.find((t) => t.goal_code === goal && t.is_default && t.is_active) ?? null;

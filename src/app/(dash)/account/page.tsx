@@ -2,7 +2,7 @@ import ChangePassword from "@/components/users/ChangePassword";
 import { ProfileForm, SignOutAll } from "@/components/users/ProfileForm";
 import { requireUser } from "@/lib/session";
 import { localAccountPage } from "@/lib/account-page";
-import { nestAccountEnabled, nestGet } from "@/lib/nest";
+import { nestAccountEnabled, nestOrLocal } from "@/lib/nest";
 
 function Card({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -16,9 +16,7 @@ function Card({ title, hint, children }: { title: string; hint?: string; childre
 
 export default async function AccountPage() {
   const user = await requireUser();
-  const data = nestAccountEnabled()
-    ? await nestGet<Awaited<ReturnType<typeof localAccountPage>>>("/account")
-    : await localAccountPage(user);
+  const data = await nestOrLocal(nestAccountEnabled(), "/account", () => localAccountPage(user));
   return (
     <div className="mx-auto max-w-xl space-y-4">
       <h1 className="font-semibold">Tài khoản</h1>

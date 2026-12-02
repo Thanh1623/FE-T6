@@ -1,7 +1,7 @@
 import { requireUser } from "@/lib/session";
 import { localRndTestCodesPage } from "@/lib/rnd-test-codes-page";
 import {
-  asQuery, comparePage, nestGet, nestQueryPath, nestRndTestCodesEnabled, stableJson,
+  asQuery, nestOrLocal, nestQueryPath, nestRndTestCodesEnabled, pageParity,
 } from "@/lib/nest";
 import TestCodesView from "./TestCodesView";
 
@@ -11,12 +11,8 @@ export default async function TestCodesPage({ searchParams }: PageProps<"/rnd/te
   const sp = await searchParams;
   const qsp = asQuery(sp as Record<string, unknown>);
   const path = nestQueryPath("/rnd/test-codes", qsp);
-  const data = nestRndTestCodesEnabled()
-    ? await nestGet<Awaited<ReturnType<typeof localRndTestCodesPage>>>(path)
-    : await localRndTestCodesPage(user, qsp);
-  const parity = qsp.check !== "2" ? null : nestRndTestCodesEnabled()
-    ? { ok: stableJson(await localRndTestCodesPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
-    : await comparePage(path, data, "local");
+  const data = await nestOrLocal(nestRndTestCodesEnabled(), path, () => localRndTestCodesPage(user, qsp));
+  const parity = await pageParity(qsp.check, nestRndTestCodesEnabled(), path, data, () => localRndTestCodesPage(user, qsp));
   return (
     <>
       {parity && (

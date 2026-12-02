@@ -2,7 +2,7 @@ import { requireUser } from "@/lib/session";
 import { OPTION_KEYS, type OptionKey } from "@/lib/rnd-options";
 import { localRndSettingsPage } from "@/lib/rnd-settings-page";
 import {
-  asQuery, comparePage, nestGet, nestQueryPath, nestRndSettingsEnabled, stableJson,
+  asQuery, nestOrLocal, nestQueryPath, nestRndSettingsEnabled, pageParity,
 } from "@/lib/nest";
 import OptionEditor from "./OptionEditor";
 
@@ -12,12 +12,8 @@ export default async function RndConfigPage({ searchParams }: PageProps<"/rnd/se
   const sp = await searchParams;
   const qsp = asQuery(sp as Record<string, unknown>);
   const path = nestQueryPath("/rnd/settings", qsp);
-  const data = nestRndSettingsEnabled()
-    ? await nestGet<Awaited<ReturnType<typeof localRndSettingsPage>>>(path)
-    : await localRndSettingsPage(user, qsp);
-  const parity = qsp.check !== "2" ? null : nestRndSettingsEnabled()
-    ? { ok: stableJson(await localRndSettingsPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
-    : await comparePage(path, data, "local");
+  const data = await nestOrLocal(nestRndSettingsEnabled(), path, () => localRndSettingsPage(user, qsp));
+  const parity = await pageParity(qsp.check, nestRndSettingsEnabled(), path, data, () => localRndSettingsPage(user, qsp));
   const { options, canEdit } = data;
   return (
     <div className="space-y-4">

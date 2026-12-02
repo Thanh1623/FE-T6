@@ -38,6 +38,10 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
       return null;
     }
   }
+  // Phase 9: USE_NEST_ALL without NEST_API_URL must not hit service-role.
+  if (process.env.USE_NEST_ALL === "1") {
+    throw new Error("USE_NEST_ALL: getCurrentUser không fallback profileOf");
+  }
   const profile = await profileOf(uid);
   if (!profile?.is_active) return null;
   return {

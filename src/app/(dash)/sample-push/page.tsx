@@ -9,7 +9,7 @@ import { fmtInt } from "@/lib/data";
 import { STAGE_LABELS, stageIndex, type Stage } from "@/lib/pipeline-constants";
 import { localSamplePushPage } from "@/lib/sample-push-page";
 import {
-  asQuery, comparePage, nestGet, nestQueryPath, nestSamplePushEnabled, stableJson,
+  asQuery, nestOrLocal, nestQueryPath, nestSamplePushEnabled, pageParity,
 } from "@/lib/nest";
 
 // Trang "Đẩy mẫu ĐVKD": team R&D (hoặc Quản lý) giao mẫu cho team khác lên video. Team nhận tiếp nhận / từ chối,
@@ -35,12 +35,8 @@ export default async function SaoBienPage({ searchParams }: PageProps<"/sample-p
   const sp = await searchParams;
   const qsp = asQuery(sp as Record<string, unknown>);
   const nestPath = nestQueryPath("/sample-push", qsp);
-  const data = nestSamplePushEnabled()
-    ? await nestGet<Awaited<ReturnType<typeof localSamplePushPage>>>(nestPath)
-    : await localSamplePushPage(user, qsp);
-  const parity = qsp.check !== "2" ? null : nestSamplePushEnabled()
-    ? { ok: stableJson(await localSamplePushPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
-    : await comparePage(nestPath, data, "local");
+  const data = await nestOrLocal(nestSamplePushEnabled(), nestPath, () => localSamplePushPage(user, qsp));
+  const parity = await pageParity(qsp.check, nestSamplePushEnabled(), nestPath, data, () => localSamplePushPage(user, qsp));
   const { tab } = sp;
   const { current, list, images, teams, chName, videosOf, products, canCreate, isAdmin, today, tabCounts, flags } = data;
 

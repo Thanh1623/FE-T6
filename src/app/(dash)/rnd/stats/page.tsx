@@ -6,7 +6,7 @@ import { PRODUCT_GROUPS, type ProductGroup, type Stage } from "@/lib/pipeline-co
 import InfoTip from "@/components/InfoTip";
 import { localRndStatsPage } from "@/lib/rnd-stats-page";
 import {
-  asQuery, comparePage, nestGet, nestQueryPath, nestRndStatsEnabled, stableJson,
+  asQuery, nestOrLocal, nestQueryPath, nestRndStatsEnabled, pageParity,
 } from "@/lib/nest";
 
 // Thống kê theo team → nhân viên (thay sheet "Thống kê" của Lark): 1 bảng, team có dòng tổng, nhân viên lồng bên dưới.
@@ -48,12 +48,8 @@ export default async function RndStatsPage({ searchParams }: PageProps<"/rnd/sta
   const sp = await searchParams;
   const qsp = asQuery(sp as Record<string, unknown>);
   const path = nestQueryPath("/rnd/stats", qsp);
-  const data = nestRndStatsEnabled()
-    ? await nestGet<Awaited<ReturnType<typeof localRndStatsPage>>>(path)
-    : await localRndStatsPage(user, qsp);
-  const parity = qsp.check !== "2" ? null : nestRndStatsEnabled()
-    ? { ok: stableJson(await localRndStatsPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
-    : await comparePage(path, data, "local");
+  const data = await nestOrLocal(nestRndStatsEnabled(), path, () => localRndStatsPage(user, qsp));
+  const parity = await pageParity(qsp.check, nestRndStatsEnabled(), path, data, () => localRndStatsPage(user, qsp));
   const { month: m, all, stats } = data;
   const chip = (on: boolean) => `rounded-md px-2 py-0.5 ${on ? "bg-surface font-medium shadow-sm" : "text-ink-2 hover:text-ink-1"}`;
 

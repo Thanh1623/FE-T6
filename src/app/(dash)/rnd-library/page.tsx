@@ -8,7 +8,7 @@ import { requireUser } from "@/lib/session";
 import Info from "@/components/InfoTip";
 import { PLATFORMS } from "@/lib/platforms";
 import {
-  asQuery, comparePage, nestGet, nestQueryPath, nestRndLibraryEnabled, stableJson,
+  asQuery, nestOrLocal, nestQueryPath, nestRndLibraryEnabled, pageParity,
 } from "@/lib/nest";
 
 const SORTS = { views: "Lượt xem", published_at: "Mới nhất", reactions: "Cảm xúc", video_views: "Xem video", comments: "Bình luận" } as const;
@@ -19,12 +19,8 @@ export default async function RndVideoPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const qsp = asQuery(sp as Record<string, unknown>);
   const nestPath = nestQueryPath("/rnd-library", qsp);
-  const data = nestRndLibraryEnabled()
-    ? await nestGet<Awaited<ReturnType<typeof localRndLibraryPage>>>(nestPath)
-    : await localRndLibraryPage(user, qsp);
-  const parity = qsp.check !== "2" ? null : nestRndLibraryEnabled()
-    ? { ok: stableJson(await localRndLibraryPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
-    : await comparePage(nestPath, data, "local");
+  const data = await nestOrLocal(nestRndLibraryEnabled(), nestPath, () => localRndLibraryPage(user, qsp));
+  const parity = await pageParity(qsp.check, nestRndLibraryEnabled(), nestPath, data, () => localRndLibraryPage(user, qsp));
   const query = new URLSearchParams(Object.entries(sp).filter(([, v]) => typeof v === "string") as [string, string][]).toString();
 
   if (data.empty) {

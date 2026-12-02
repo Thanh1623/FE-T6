@@ -8,7 +8,7 @@ import TrendSpark from "@/components/TrendSpark";
 import { requireUser } from "@/lib/session";
 import { type TeamScope } from "@/lib/team-scope";
 import { localPostsPage, POSTS_PAGE_SIZE } from "@/lib/posts-page";
-import { asQuery, nestGet, nestPostsEnabled, nestQueryPath } from "@/lib/nest";
+import { asQuery, nestOrLocal, nestPostsEnabled, nestQueryPath } from "@/lib/nest";
 
 const SORTS = {
   views: "Lượt xem",
@@ -30,9 +30,7 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
   const scope: TeamScope = { limited: false, teamId: user.team_id, teamName: null, channelIds: [] };
   const sp = await searchParams;
   const qsp = asQuery(sp as Record<string, unknown>);
-  const data = nestPostsEnabled()
-    ? await nestGet<Awaited<ReturnType<typeof localPostsPage>>>(nestQueryPath("/posts", qsp))
-    : await localPostsPage(user, qsp);
+  const data = await nestOrLocal(nestPostsEnabled(), nestQueryPath("/posts", qsp), () => localPostsPage(user, qsp));
   const { filters: f, sort, sku, kind, minv, spu, q, teams, accounts, posts, total, page, pages, products, trends } = data;
   // Tag đã được hiểu (mã SP, tuyến, concept, nhân sự) không lặp lại ở dòng hashtag thường
   const structured = (p: (typeof posts)[number], t: string) =>

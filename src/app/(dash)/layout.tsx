@@ -10,16 +10,14 @@ import { fmtDate, fmtDateTime } from "@/lib/data";
 import { TOKEN_LABELS, type TokenSource } from "@/lib/meta/token";
 import FastTip from "@/components/FastTip";
 import { localShellPage } from "@/lib/shell-page";
-import { nestGet, nestShellEnabled } from "@/lib/nest";
+import { nestOrLocal, nestShellEnabled } from "@/lib/nest";
 
 // Nút "Đồng bộ ngay" (server action syncNow) chạy theo giới hạn thời gian của TRANG đang mở: mặc định quá ngắn so với một lần đồng bộ → máy chủ cắt giữa chừng và trình duyệt báo "An unexpected response was received from the server". Cùng mức với các cron đồng bộ.
 export const maxDuration = 300;
 
 export default async function DashLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
-  const shell = nestShellEnabled()
-    ? await nestGet<Awaited<ReturnType<typeof localShellPage>>>("/shell")
-    : await localShellPage(user);
+  const shell = await nestOrLocal(nestShellEnabled(), "/shell", () => localShellPage(user));
   const { logs, accounts, tokens, teams: allTeams, apiStale } = shell;
   const isStaff = user.role === "admin" || user.role === "rnd";
   const badges = Promise.resolve(shell.badges);

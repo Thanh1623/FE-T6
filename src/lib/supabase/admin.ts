@@ -4,7 +4,7 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 // Client dùng secret key: bỏ qua RLS, chỉ được import ở server. Dùng chung 1 client cho mỗi tiến trình.
 let admin: SupabaseClient | null = null;
 export function supabaseAdmin() {
-  // Phase 8 cutover: Next prod with USE_NEST_ALL must not hold a service-role client.
+  // Phase 8–9: Next with USE_NEST_ALL is a cookie shell — no service-role client.
   if (process.env.USE_NEST_ALL === "1" && process.env.NCPTSP_WORKER !== "1") {
     throw new Error("USE_NEST_ALL: Next không dùng SUPABASE_SECRET_KEY — gọi nhầm fallback");
   }

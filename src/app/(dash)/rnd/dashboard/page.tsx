@@ -21,7 +21,7 @@ import Info from "@/components/InfoTip";
 import { CHANNELS, fmtInt, fmtMoneyShort } from "@/lib/data";
 import { localRndDashboardPage } from "@/lib/rnd-dashboard-page";
 import {
-  asQuery, comparePage, nestGet, nestQueryPath, nestRndDashboardEnabled, stableJson,
+  asQuery, nestOrLocal, nestQueryPath, nestRndDashboardEnabled, pageParity,
 } from "@/lib/nest";
 
 
@@ -116,12 +116,8 @@ export default async function RndDashboardPage({ searchParams }: PageProps<"/rnd
   const sp = await searchParams;
   const qsp = asQuery(sp as Record<string, unknown>);
   const nestPath = nestQueryPath("/rnd/dashboard", qsp);
-  const data = nestRndDashboardEnabled()
-    ? await nestGet<Awaited<ReturnType<typeof localRndDashboardPage>>>(nestPath)
-    : await localRndDashboardPage(user, qsp);
-  const parity = qsp.check !== "2" ? null : nestRndDashboardEnabled()
-    ? { ok: stableJson(await localRndDashboardPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
-    : await comparePage(nestPath, data, "local");
+  const data = await nestOrLocal(nestRndDashboardEnabled(), nestPath, () => localRndDashboardPage(user, qsp));
+  const parity = await pageParity(qsp.check, nestRndDashboardEnabled(), nestPath, data, () => localRndDashboardPage(user, qsp));
   const { view, isMedia } = data;
   const tab = (key: string, href: string, label: string, title: string) => (
     <Link href={href} aria-current={view === key ? "page" : undefined} className={`rounded px-3.5 py-1 text-xs font-semibold transition ${view === key ? "bg-surface text-ink-1 shadow-sm" : "text-ink-2 hover:text-ink-1"}`} title={title}>{label}</Link>

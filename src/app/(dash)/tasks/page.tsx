@@ -4,16 +4,16 @@ import { roleLabel, requireUser } from "@/lib/session";
 import { getTeams } from "@/lib/pipeline";
 import { fmtDate } from "@/lib/data";
 import { compareTasks, loadTasks } from "@/lib/tasks-data";
-import { nestGet, nestShellEnabled } from "@/lib/nest";
+import { nestOrLocal, nestShellEnabled } from "@/lib/nest";
 import type { ShellPagePayload } from "@/lib/shell-page";
 
 // Việc của tôi: mỗi vai trò thấy đúng phần việc cần làm (vẽ 3D, quay source, duyệt mẫu, bước tiếp theo…)
 export default async function MyTasksPage({ searchParams }: PageProps<"/tasks">) {
   const user = await requireUser();
   const sp = await searchParams;
-  const teams = nestShellEnabled()
-    ? (await nestGet<ShellPagePayload>("/shell")).teams
-    : await getTeams();
+  const teams = (await nestOrLocal(nestShellEnabled(), "/shell", async () => ({
+    teams: await getTeams(),
+  } as Pick<ShellPagePayload, "teams">))).teams;
   const team = user.team_id ? teams.find((t) => t.id === user.team_id)?.name ?? null : null;
   const { groups, total } = await loadTasks(user);
   const parity = sp.check === "1" ? await compareTasks(user) : null;

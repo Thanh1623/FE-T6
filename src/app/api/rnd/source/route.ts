@@ -14,6 +14,9 @@ export async function GET(req: Request) {
 
   const id = new URL(req.url).searchParams.get("product") ?? "";
   try {
+    if (!nestRndSourceEnabled() && process.env.USE_NEST_ALL === "1") {
+      throw new Error("USE_NEST_ALL: không fallback rnd/source");
+    }
     const { url } = nestRndSourceEnabled()
       ? await nestSource(id)
       : await takeRndSource(user, id);

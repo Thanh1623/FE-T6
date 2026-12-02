@@ -3,7 +3,7 @@ import Script from "next/script";
 import PasswordInput from "@/components/PasswordInput";
 import SubmitButton from "@/components/SubmitButton";
 import { localRegisterTeams } from "@/lib/register-page";
-import { nestPublicGet, nestRegisterEnabled } from "@/lib/nest";
+import { nestOrLocalPublic, nestRegisterEnabled } from "@/lib/nest";
 import { register } from "./actions";
 
 const SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
@@ -18,9 +18,7 @@ const input = "mt-2 w-full rounded-lg border border-line bg-page px-3 py-2 outli
 export default async function RegisterPage({ searchParams }: PageProps<"/register">) {
   const { error: raw } = await searchParams;
   const error = Array.isArray(raw) ? raw[0] : raw;
-  const { teams } = nestRegisterEnabled()
-    ? await nestPublicGet<Awaited<ReturnType<typeof localRegisterTeams>>>("/register/teams")
-    : await localRegisterTeams();
+  const { teams } = await nestOrLocalPublic(nestRegisterEnabled(), "/register/teams", localRegisterTeams);
   return (
     <main className="flex min-h-screen items-center justify-center px-4">
       <form action={register} className="w-full max-w-sm rounded-xl border border-line bg-surface p-6 shadow-sm">

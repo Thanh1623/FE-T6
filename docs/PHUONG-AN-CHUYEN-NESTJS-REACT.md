@@ -155,6 +155,8 @@ Cách ước lượng: theo khối lượng mã từng module và tỷ lệ dùn
 
 Lý do chốt: mục tiêu là **kiến trúc dài hạn + dễ bàn giao**, không chỉ tốc độ. Vì vậy chọn **React + Vite + NestJS**, chuyển theo cách copy sang thư mục mới và bóp dần (mục 6), bản Next hiện tại tiếp tục chạy production cho tới khi cắt.
 
+**Phase 9 (2026-12-02):** API đã xong Phase 6–8. Chốt **Next thin** (phương án B còn lại): Next = cookie shell + RSC `nestOrLocal` / `viaNest`. **Không** viết Vite SPA 32 trang. SPA (C) vẫn là đích tuỳ chọn sau, không nằm trong Phase 9.
+
 ### 12.1 Gói bàn giao (phải có khi nghiệm thu mỗi pha)
 
 | # | Hạng mục | Nội dung tối thiểu |

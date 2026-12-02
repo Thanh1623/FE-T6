@@ -33,7 +33,7 @@ import { type PipelineItem } from "@/lib/pipeline";
 import { RND_FIELD_LABELS, RND_STATUS } from "@/lib/rnd-constants";
 import { localRndDetailPage } from "@/lib/rnd-detail-page";
 import {
-  asQuery, comparePage, nestGet, nestQueryPath, nestRndDetailEnabled, stableJson,
+  asQuery, nestOrLocal, nestQueryPath, nestRndDetailEnabled, pageParity,
 } from "@/lib/nest";
 import {
   COLLECTION_LABELS, PRODUCT_GROUPS, STAGE_LABELS,
@@ -110,13 +110,9 @@ export default async function RndDetailPage({ params, searchParams }: PageProps<
   const sp = await searchParams;
   const qsp = { ...asQuery(sp as Record<string, unknown>), id };
   const nestPath = nestQueryPath("/rnd/detail", qsp);
-  const data = nestRndDetailEnabled()
-    ? await nestGet<Awaited<ReturnType<typeof localRndDetailPage>>>(nestPath)
-    : await localRndDetailPage(user, qsp);
+  const data = await nestOrLocal(nestRndDetailEnabled(), nestPath, () => localRndDetailPage(user, qsp));
   if (data.notFound) notFound();
-  const parity = qsp.check !== "2" ? null : nestRndDetailEnabled()
-    ? { ok: stableJson(await localRndDetailPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
-    : await comparePage(nestPath, data, "local");
+  const parity = await pageParity(qsp.check, nestRndDetailEnabled(), nestPath, data, () => localRndDetailPage(user, qsp));
   const {
     created, tabParam, product, history, signed, suggestions, stats, catalog, sessions, goals, templates,
     accounts, videos, evaluation, handoff, decision: d, archived, oldDecs, myLinks, lifecycles, pipe, teams,

@@ -1,13 +1,11 @@
 import UserAdmin from "@/components/users/UserAdmin";
 import { requireUser } from "@/lib/session";
 import { localUsersPage } from "@/lib/users-page";
-import { nestGet, nestUsersEnabled } from "@/lib/nest";
+import { nestOrLocal, nestUsersEnabled } from "@/lib/nest";
 
 export default async function UsersPage() {
   const me = await requireUser(["admin"]);
-  const data = nestUsersEnabled()
-    ? await nestGet<Awaited<ReturnType<typeof localUsersPage>>>("/users")
-    : await localUsersPage(me);
+  const data = await nestOrLocal(nestUsersEnabled(), "/users", () => localUsersPage(me));
 
   return (
     <div className="space-y-4">

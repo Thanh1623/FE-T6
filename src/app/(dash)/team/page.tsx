@@ -11,7 +11,7 @@ import TagManager from "./TagManager";
 import TeamAdmin from "@/components/users/TeamAdmin";
 import { localTeamPage, TEAM_FREE, type TeamTab } from "@/lib/team-page";
 import {
-  asQuery, comparePage, nestGet, nestQueryPath, nestTeamEnabled, stableJson,
+  asQuery, nestOrLocal, nestQueryPath, nestTeamEnabled, pageParity,
 } from "@/lib/nest";
 
 type Tab = TeamTab;
@@ -42,12 +42,8 @@ export default async function TeamPage({ searchParams }: PageProps<"/team">) {
   const user = await requireUser(["admin", "rnd"]);
   const qsp = asQuery(sp as Record<string, unknown>);
   const path = nestQueryPath("/team", qsp);
-  const data = nestTeamEnabled()
-    ? await nestGet<Awaited<ReturnType<typeof localTeamPage>>>(path)
-    : await localTeamPage(user, qsp);
-  const parity = qsp.check !== "2" ? null : nestTeamEnabled()
-    ? { ok: stableJson(await localTeamPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
-    : await comparePage(path, data, "local");
+  const data = await nestOrLocal(nestTeamEnabled(), path, () => localTeamPage(user, qsp));
+  const parity = await pageParity(qsp.check, nestTeamEnabled(), path, data, () => localTeamPage(user, qsp));
   const {
     isAdmin, canPick, isFree, tab, sel, team, teams, channels, tags, teamMembers, teamCh, teamTags,
     rail, freeCount, stats, adminTeams, adminUsers,

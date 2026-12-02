@@ -3,7 +3,7 @@ import OverviewView from "@/components/saobien/OverviewView";
 import { requireUser } from "@/lib/session";
 import { localSamplePushOverviewPage } from "@/lib/sample-push-overview-page";
 import {
-  asQuery, comparePage, nestGet, nestQueryPath, nestSamplePushOverviewEnabled, stableJson,
+  asQuery, nestOrLocal, nestQueryPath, nestSamplePushOverviewEnabled, pageParity,
 } from "@/lib/nest";
 
 // Tổng quan giao mẫu cho Quản lý: mẫu nào giao cho team nào, team / kênh nào đã lên video, video nào Win, team nào bán được bao nhiêu
@@ -12,12 +12,8 @@ export default async function SamplePushOverviewPage({ searchParams }: PageProps
   const sp = await searchParams;
   const qsp = asQuery(sp as Record<string, unknown>);
   const nestPath = nestQueryPath("/sample-push/overview", qsp);
-  const payload = nestSamplePushOverviewEnabled()
-    ? await nestGet<Awaited<ReturnType<typeof localSamplePushOverviewPage>>>(nestPath)
-    : await localSamplePushOverviewPage(user, qsp);
-  const parity = qsp.check !== "2" ? null : nestSamplePushOverviewEnabled()
-    ? { ok: stableJson(await localSamplePushOverviewPage(user, qsp)) === stableJson(payload), via: "nest-flag" as const }
-    : await comparePage(nestPath, payload, "local");
+  const payload = await nestOrLocal(nestSamplePushOverviewEnabled(), nestPath, () => localSamplePushOverviewPage(user, qsp));
+  const parity = await pageParity(qsp.check, nestSamplePushOverviewEnabled(), nestPath, payload, () => localSamplePushOverviewPage(user, qsp));
   const query = new URLSearchParams(Object.entries(sp).filter(([, v]) => typeof v === "string") as [string, string][]).toString();
 
   return (

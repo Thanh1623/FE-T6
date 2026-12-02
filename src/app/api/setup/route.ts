@@ -19,6 +19,9 @@ export async function POST(req: Request) {
     const body = await res.json().catch(() => ({}));
     return NextResponse.json(body, { status: res.status });
   }
+  if (process.env.USE_NEST_ALL === "1") {
+    return NextResponse.json({ error: "USE_NEST_ALL: không fallback setup" }, { status: 500 });
+  }
 
   const tokens = metaTokens();
   if (!tokens.length) return NextResponse.json({ error: "Thiếu FB_USER_TOKEN / FB_SYSTEM_TOKEN" }, { status: 500 });

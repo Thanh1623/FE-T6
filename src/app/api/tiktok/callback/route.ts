@@ -47,6 +47,9 @@ export async function GET(req: Request) {
       refreshExpiresIn: tok.refresh_expires_in,
       scope: tok.scope,
     };
+    if (!nestTiktokEnabled() && process.env.USE_NEST_ALL === "1") {
+      return fail("USE_NEST_ALL: không fallback TikTok");
+    }
     const saved = nestTiktokEnabled()
       ? await nestPost<{ ok: true; name: string } | { ok: false; error: string }>("/tiktok/save", input)
       : await saveTiktokChannel(user, input);

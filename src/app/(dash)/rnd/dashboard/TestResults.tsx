@@ -1,7 +1,7 @@
 import Link from "next/link";
 import FilterBar from "@/components/FilterBar";
 import { localTestResultsPage } from "@/lib/test-results-page";
-import { asQuery, nestGet, nestQueryPath, nestRndDashboardEnabled } from "@/lib/nest";
+import { asQuery, nestOrLocal, nestQueryPath, nestRndDashboardEnabled } from "@/lib/nest";
 import ResultBadge from "@/components/rnd/ResultBadge";
 import ResultTrendChart from "@/components/rnd/ResultTrendChart";
 import { TREND_SERIES } from "@/lib/rnd-result-series";
@@ -49,9 +49,7 @@ export default async function TestResults({ sp, user, lead, banner }: { sp: Reco
   const href = (patch: Record<string, string>) => `/rnd/dashboard?${new URLSearchParams({ ...keep, view: "test", age, ...patch })}`;
 
   const qsp = asQuery(sp);
-  const fetched = nestRndDashboardEnabled()
-    ? await nestGet<Awaited<ReturnType<typeof localTestResultsPage>>>(nestQueryPath("/rnd/test-results", qsp))
-    : await localTestResultsPage(user, qsp);
+  const fetched = await nestOrLocal(nestRndDashboardEnabled(), nestQueryPath("/rnd/test-results", qsp), () => localTestResultsPage(user, qsp));
   const { allEvals, accounts, teams, people } = fetched;
   // Lọc theo team (chọn nhiều). Team của mã = team của mẫu, chưa có thì team của người tạo mã
   const teamIds = f.teams.filter((id) => teams.some((t) => t.id === id));

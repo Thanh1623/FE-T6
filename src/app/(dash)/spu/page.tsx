@@ -16,7 +16,7 @@ import CountSpark from "@/components/CountSpark";
 import { recordSpuStats, type SpuStatKey, type SpuStats } from "@/lib/spu-stats-history";
 import { localSpuPage, SPU_PAGE_SIZE } from "@/lib/spu-page";
 import {
-  asQuery, comparePage, nestGet, nestQueryPath, nestSpuEnabled, stableJson,
+  asQuery, nestOrLocal, nestQueryPath, nestSpuEnabled, pageParity,
 } from "@/lib/nest";
 import { after } from "next/server";
 
@@ -56,12 +56,8 @@ export default async function SpuTrackingPage({ searchParams }: PageProps<"/spu"
   const sp = await searchParams;
   const qsp = asQuery(sp as Record<string, unknown>);
   const path = nestQueryPath("/spu", qsp);
-  const data = nestSpuEnabled()
-    ? await nestGet<Awaited<ReturnType<typeof localSpuPage>>>(path)
-    : await localSpuPage(user, qsp);
-  const parity = qsp.check !== "2" ? null : nestSpuEnabled()
-    ? { ok: stableJson(await localSpuPage(user, qsp)) === stableJson(data), via: "nest-flag" as const }
-    : await comparePage(path, data, "local");
+  const data = await nestOrLocal(nestSpuEnabled(), path, () => localSpuPage(user, qsp));
+  const parity = await pageParity(qsp.check, nestSpuEnabled(), path, data, () => localSpuPage(user, qsp));
   const f = data.filters, days = data.days, endAge = data.endAge, teamList = data.teamList, R = data.rules;
   const teamNames = data.teamNames, group = data.group, q = data.q, status = data.status, dv = data.dv, dt = data.dt;
   const mode = data.mode, sort = data.sort, dir = data.dir, market = data.market;
