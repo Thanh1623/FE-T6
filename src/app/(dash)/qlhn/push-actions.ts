@@ -57,7 +57,7 @@ async function setPushStatusLocal(id: number, status: "todo" | "doing" | "done")
 export async function deletePushRequest(id: number): Promise<PushResult> {
   return viaNest("QLHN", "deletePushRequest", [id], () => deletePushRequestLocal(id));
 }
-async function deletePushRequestLocal(id: number) {
+async function deletePushRequestLocal(id: number): Promise<PushResult> {
   await requireActionUser(["admin"]);
   const { error } = await sb.sales().from("push_requests").delete().eq("id", id);
   if (error) return fail(error.message);

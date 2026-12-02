@@ -17,7 +17,7 @@ var __copyProps = (to, from, except, desc) => {
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// packages/ncptsp-core/entries/sample-push.handlers.ts
+// entries/sample-push.handlers.ts
 var sample_push_handlers_exports = {};
 __export(sample_push_handlers_exports, {
   localSamplePushOverviewPage: () => localSamplePushOverviewPage,
@@ -25,15 +25,15 @@ __export(sample_push_handlers_exports, {
 });
 module.exports = __toCommonJS(sample_push_handlers_exports);
 
-// packages/ncptsp-core/shim/next-cache.ts
+// shim/next-cache.ts
 function unstable_cache(fn, _keyParts, _opts) {
   return fn;
 }
 
-// src/lib/supabase/admin.ts
+// ../../src/lib/supabase/admin.ts
 var import_supabase_js = require("@supabase/supabase-js");
 
-// src/lib/paging.ts
+// ../../src/lib/paging.ts
 var PAGE_SIZE = 1e3;
 var PARALLEL = 6;
 var isTimeout = (e) => !!e && typeof e === "object" && (e.code === "57014" || /statement timeout/i.test(String(e.message ?? "")));
@@ -61,7 +61,7 @@ async function fetchAll(build) {
   }
 }
 
-// src/lib/supabase/admin.ts
+// ../../src/lib/supabase/admin.ts
 var admin = null;
 function supabaseAdmin() {
   if (process.env.USE_NEST_ALL === "1" && process.env.NCPTSP_WORKER !== "1") {
@@ -79,7 +79,7 @@ var sb = {
   rnd: () => supabaseAdmin().schema("rnd")
 };
 
-// src/lib/cache-tags.ts
+// ../../src/lib/cache-tags.ts
 var TAG = {
   sync: "sync",
   // core.sync_runs (giờ cập nhật, lỗi đồng bộ trên sidebar)
@@ -99,11 +99,11 @@ var TAG = {
   // tổng quan giao mẫu (phiếu + video + số bán) — xoá khi phân công / đổi trạng thái phiếu
 };
 
-// src/lib/tiktok/name.ts
+// ../../src/lib/tiktok/name.ts
 var normTikTokName = (s) => s.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 var TT_NAME_PREFIX = "ttn:";
 
-// src/lib/daily-sales.ts
+// ../../src/lib/daily-sales.ts
 var DAY = 864e5;
 var vnDay = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
 var addDays = (d, n) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
@@ -259,7 +259,7 @@ async function loadDailySalesDb(q) {
   return out.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
 }
 
-// src/lib/data.ts
+// ../../src/lib/data.ts
 function todayVN() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(/* @__PURE__ */ new Date());
 }
@@ -317,10 +317,10 @@ var getLatestSyncLogs = unstable_cache(async () => {
   return [...seen.values()];
 }, ["sync-logs"], { tags: [TAG.sync], revalidate: 600 });
 
-// packages/ncptsp-core/shim/session-worker.ts
+// shim/session-worker.ts
 var import_node_async_hooks = require("node:async_hooks");
 
-// src/lib/roles.ts
+// ../../src/lib/roles.ts
 var ROLE_LABELS = {
   admin: "Qu\u1EA3n l\xFD",
   rnd: "R&D",
@@ -329,7 +329,7 @@ var ROLE_LABELS = {
 };
 var ROLES = Object.keys(ROLE_LABELS);
 
-// packages/ncptsp-core/shim/session-worker.ts
+// shim/session-worker.ts
 var mutUserAls = new import_node_async_hooks.AsyncLocalStorage();
 var inTeam = (u, teamId) => !!teamId && (teamId === u.team_id || teamId === u.team2_id);
 async function profileNames(ids) {
@@ -339,7 +339,7 @@ async function profileNames(ids) {
   return new Map((data ?? []).map((p) => [p.id, p.full_name]));
 }
 
-// src/lib/handoff.ts
+// ../../src/lib/handoff.ts
 var SELECT = `*, product:products(code, name, line, category, material, stone, image_paths, team_id, stage),
   events:handoff_events(id, action, note, created_at, actor_id)`;
 async function withNames(rows) {
@@ -367,13 +367,13 @@ var canAssignHandoff = (u, productTeamId) => u.role === "admin" || u.role === "r
 var canWorkHandoff = (u, teamId) => u.role === "rnd" && inTeam(u, teamId);
 var canSeeHandoff = (u, h) => u.role === "admin" || !u.team_id || inTeam(u, h.team_id) || inTeam(u, h.product?.team_id ?? null);
 
-// src/lib/media.ts
+// ../../src/lib/media.ts
 var import_cloudinary = require("cloudinary");
 
-// src/lib/rnd-constants.ts
+// ../../src/lib/rnd-constants.ts
 var RND_BUCKET = "rnd-images";
 
-// src/lib/media.ts
+// ../../src/lib/media.ts
 var isCld = (path) => /(^|\/)cld-[^/]*$/.test(path);
 var cfg = () => {
   import_cloudinary.v2.config({ secure: true });
@@ -397,7 +397,7 @@ function cloudinaryUrl(path, thumb = false) {
   });
 }
 
-// src/lib/pipeline-constants.ts
+// ../../src/lib/pipeline-constants.ts
 var STAGE_LABELS = {
   p0: "P0 \xB7 S\u01B0u t\u1EA7m",
   p1: "P1 \xB7 \u0110\xE3 duy\u1EC7t",
@@ -412,7 +412,7 @@ var APPROVAL_FROM_LABEL = { "B\u1EA3n nh\xE1p": "draft", "Ch\u1EDD duy\u1EC7t": 
 var APPROVAL_TO_LABEL = Object.fromEntries(Object.entries(APPROVAL_FROM_LABEL).map(([k, v]) => [v, k]));
 var GROUP_OPTS = Object.entries(PRODUCT_GROUPS).map(([, v], i) => ({ value: v, color: i + 1 }));
 
-// src/lib/kpi-constants.ts
+// ../../src/lib/kpi-constants.ts
 var KPI_METRICS = {
   views: { label: "L\u01B0\u1EE3t xem", unit: "", group: "traffic", hint: "T\u1ED5ng l\u01B0\u1EE3t xem c\xE1c b\xE0i g\u1EAFn m\xE3" },
   viewers: { label: "Ng\u01B0\u1EDDi xem", unit: "", group: "traffic", hint: "C\u1ED9ng d\u1ED3n ng\u01B0\u1EDDi xem c\xE1c b\xE0i" },
@@ -437,7 +437,7 @@ function parseRules(raw) {
   return out;
 }
 
-// src/lib/spu-tracking.ts
+// ../../src/lib/spu-tracking.ts
 var DEFAULT_SPU_RULES = {
   // Phân loại bán THEO SỐ LƯỢNG BÁN 30 NGÀY GẦN NHẤT (SL) (kể cả SPU hết hàng vẫn bán; Tồn xấu chỉ tính SPU còn hàng):
   //   SL < 0 → Khác · SL = 0 → Tồn xấu · SL < slowBelow → Bán chậm · SL < normalBelow → Bán thường · còn lại → Bán chạy
@@ -457,7 +457,7 @@ var DEFAULT_SPU_RULES = {
   restock: { coverDays: 15, minUnits: 10, minSold: 20 }
 };
 
-// src/lib/spu-rules.ts
+// ../../src/lib/spu-rules.ts
 var SPU_RULES_KEY = "spu_rules";
 var num = (v, d, min = 0) => typeof v === "number" && Number.isFinite(v) && v >= min ? v : d;
 function salesRules(v) {
@@ -491,7 +491,7 @@ async function loadVideoWinRules() {
   return mergeSpuRules(data?.value).video;
 }
 
-// src/lib/eval/rules.ts
+// ../../src/lib/eval/rules.ts
 function buildMetrics(raw) {
   return {
     ...raw,
@@ -510,7 +510,7 @@ function checkRules(rules, m) {
 }
 var rulesPass = (checks, match) => checks.length > 0 && (match === "all" ? checks.every((c) => c.pass) : checks.some((c) => c.pass));
 
-// src/lib/rnd.ts
+// ../../src/lib/rnd.ts
 var SIGN_TTL = 6 * 3600;
 var REUSE_MS = 5 * 36e5;
 var signedCache = /* @__PURE__ */ new Map();
@@ -561,7 +561,7 @@ function gradeVideo(raw, kpi) {
   };
 }
 
-// src/lib/sample-push-page.ts
+// ../../src/lib/sample-push-page.ts
 var TABS = ["unassigned", "pending", "received", "developing", "done", "returned"];
 var tabOf = (h) => h.status === "pending" && !h.team_id ? "unassigned" : h.status;
 async function localSamplePushPage(user, sp) {
@@ -616,7 +616,7 @@ async function localSamplePushPage(user, sp) {
   };
 }
 
-// src/lib/handoff-overview.ts
+// ../../src/lib/handoff-overview.ts
 var vnDay2 = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
 function buildTeamRows(samples, teams, channels) {
   const chByTeam = /* @__PURE__ */ new Map();
@@ -757,7 +757,7 @@ async function handoffOverview() {
 }
 var getHandoffOverview = unstable_cache(handoffOverview, ["handoff-overview-v2"], { tags: [TAG.handoffs, TAG.channels, TAG.teams], revalidate: 60 });
 
-// src/lib/sample-push-overview-page.ts
+// ../../src/lib/sample-push-overview-page.ts
 async function localSamplePushOverviewPage(_user, sp) {
   const ch = sp.ch ?? "";
   const channelFilter = ch === "posted" || ch === "none" ? ch : "all";

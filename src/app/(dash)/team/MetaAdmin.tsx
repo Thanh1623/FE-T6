@@ -2,8 +2,8 @@ import Paged from "@/components/Paged";
 import RediscoverButton from "./RediscoverButton";
 import TeamSelect from "./TeamSelect";
 import { fmtDate, fmtDateTime } from "@/lib/data";
-import { OPTIONAL_SCOPES, REQUIRED_SCOPES, TOKEN_LABELS, type TokenSource, type TokenStatus } from "@/lib/meta/token";
-import { localMetaAdminPage } from "@/lib/meta-admin-page";
+import { OPTIONAL_SCOPES, REQUIRED_SCOPES, TOKEN_LABELS, type TokenSource } from "@/lib/meta/token";
+import { localMetaAdminPage, type MetaAdminPayload } from "@/lib/meta-admin-page";
 import { nestOrLocal, nestTeamEnabled } from "@/lib/nest";
 import { requireUser } from "@/lib/session";
 
@@ -119,7 +119,7 @@ export default async function MetaAdmin() {
   );
 }
 
-function TokenCard({ source, status, envName }: { source: TokenSource; status?: TokenStatus; envName: string }) {
+function TokenCard({ source, status, envName }: { source: TokenSource; status?: MetaAdminPayload["tokens"][number]; envName: string }) {
   const badge = !status ? ["bg-grid text-ink-2", "Chưa cấu hình"]
     : status.valid && !status.missing.length ? ["border border-good text-good", "Hợp lệ"]
     : ["bg-warn-bg text-warn-ink", status.valid ? "Thiếu quyền" : "Lỗi"];

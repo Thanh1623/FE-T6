@@ -20,14 +20,14 @@ var __copyProps = (to, from, except, desc) => {
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// packages/ncptsp-core/shim/server-only.ts
+// shim/server-only.ts
 var init_server_only = __esm({
-  "packages/ncptsp-core/shim/server-only.ts"() {
+  "shim/server-only.ts"() {
     "use strict";
   }
 });
 
-// src/lib/date-range.ts
+// ../../src/lib/date-range.ts
 function resolveRange(range, today) {
   const monthStart = `${today.slice(0, 8)}01`;
   if (range === "today") return { from: today, to: today };
@@ -42,24 +42,24 @@ function resolveRange(range, today) {
 }
 var DAY_MS, shiftDay;
 var init_date_range = __esm({
-  "src/lib/date-range.ts"() {
+  "../../src/lib/date-range.ts"() {
     "use strict";
     DAY_MS = 864e5;
     shiftDay = (d, n) => new Date(Date.parse(d) + n * DAY_MS).toISOString().slice(0, 10);
   }
 });
 
-// packages/ncptsp-core/shim/next-cache.ts
+// shim/next-cache.ts
 function unstable_cache(fn, _keyParts, _opts) {
   return fn;
 }
 var init_next_cache = __esm({
-  "packages/ncptsp-core/shim/next-cache.ts"() {
+  "shim/next-cache.ts"() {
     "use strict";
   }
 });
 
-// src/lib/paging.ts
+// ../../src/lib/paging.ts
 async function withRetry(run) {
   let res = await run();
   for (let n = 1; n <= 3 && res.error && isTimeout(res.error); n++) {
@@ -104,7 +104,7 @@ async function fetchAllByKey(build, keyOf2, fallback) {
 }
 var PAGE_SIZE, PARALLEL, isTimeout, PAGE;
 var init_paging = __esm({
-  "src/lib/paging.ts"() {
+  "../../src/lib/paging.ts"() {
     "use strict";
     PAGE_SIZE = 1e3;
     PARALLEL = 6;
@@ -113,7 +113,7 @@ var init_paging = __esm({
   }
 });
 
-// src/lib/supabase/admin.ts
+// ../../src/lib/supabase/admin.ts
 function supabaseAdmin() {
   if (process.env.USE_NEST_ALL === "1" && process.env.NCPTSP_WORKER !== "1") {
     throw new Error("USE_NEST_ALL: Next kh\xF4ng d\xF9ng SUPABASE_SECRET_KEY \u2014 g\u1ECDi nh\u1EA7m fallback");
@@ -133,7 +133,7 @@ function supabaseOrders() {
 }
 var import_supabase_js, admin, sb;
 var init_admin = __esm({
-  "src/lib/supabase/admin.ts"() {
+  "../../src/lib/supabase/admin.ts"() {
     "use strict";
     init_server_only();
     import_supabase_js = require("@supabase/supabase-js");
@@ -148,10 +148,10 @@ var init_admin = __esm({
   }
 });
 
-// src/lib/cache-tags.ts
+// ../../src/lib/cache-tags.ts
 var TAG;
 var init_cache_tags = __esm({
-  "src/lib/cache-tags.ts"() {
+  "../../src/lib/cache-tags.ts"() {
     "use strict";
     init_server_only();
     init_next_cache();
@@ -176,17 +176,17 @@ var init_cache_tags = __esm({
   }
 });
 
-// src/lib/tiktok/name.ts
+// ../../src/lib/tiktok/name.ts
 var normTikTokName, TT_NAME_PREFIX;
 var init_name = __esm({
-  "src/lib/tiktok/name.ts"() {
+  "../../src/lib/tiktok/name.ts"() {
     "use strict";
     normTikTokName = (s) => s.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
     TT_NAME_PREFIX = "ttn:";
   }
 });
 
-// src/lib/daily-sales.ts
+// ../../src/lib/daily-sales.ts
 function pageOfTags(tags) {
   if (!tags) return "";
   const parts = tags.split(",").map((t) => t.trim());
@@ -311,7 +311,7 @@ async function loadDailySalesDb(q) {
 }
 var DAY, vnDay, addDays, CHANNEL_OF_SOURCE, channelOfSource, winCache, chunks, salesCached;
 var init_daily_sales = __esm({
-  "src/lib/daily-sales.ts"() {
+  "../../src/lib/daily-sales.ts"() {
     "use strict";
     init_server_only();
     init_next_cache();
@@ -353,14 +353,14 @@ var init_daily_sales = __esm({
   }
 });
 
-// src/lib/format.ts
+// ../../src/lib/format.ts
 var init_format = __esm({
-  "src/lib/format.ts"() {
+  "../../src/lib/format.ts"() {
     "use strict";
   }
 });
 
-// src/lib/data.ts
+// ../../src/lib/data.ts
 function todayVN() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(/* @__PURE__ */ new Date());
 }
@@ -471,7 +471,7 @@ async function getProductInfo(codes) {
 }
 var DAY_MS2, CHANNELS, one, isDate, limitByTeams, getAccounts, getPostsPageCached, catalogCache, getLatestSyncLogs;
 var init_data = __esm({
-  "src/lib/data.ts"() {
+  "../../src/lib/data.ts"() {
     "use strict";
     init_server_only();
     init_date_range();
@@ -516,7 +516,7 @@ var init_data = __esm({
   }
 });
 
-// src/lib/tags.ts
+// ../../src/lib/tags.ts
 function parseTestCode(code) {
   const c = code.toUpperCase();
   let m = c.match(/^T([1-9])(\d{4,})$/);
@@ -527,7 +527,7 @@ function parseTestCode(code) {
 }
 var TEST_SHAPE, isTestCode, TEST_CATEGORY_NAMES, LEGACY_LETTER, isSystemTestCode;
 var init_tags = __esm({
-  "src/lib/tags.ts"() {
+  "../../src/lib/tags.ts"() {
     "use strict";
     TEST_SHAPE = /^t(?:[1-9][0-9]{4,}|[a-z]{1,2}[0-9]+)$/;
     isTestCode = (code) => TEST_SHAPE.test(code.toLowerCase());
@@ -547,10 +547,10 @@ var init_tags = __esm({
   }
 });
 
-// src/lib/roles.ts
+// ../../src/lib/roles.ts
 var ROLE_LABELS, ROLES, normalizeRole;
 var init_roles = __esm({
-  "src/lib/roles.ts"() {
+  "../../src/lib/roles.ts"() {
     "use strict";
     ROLE_LABELS = {
       admin: "Qu\u1EA3n l\xFD",
@@ -563,7 +563,7 @@ var init_roles = __esm({
   }
 });
 
-// packages/ncptsp-core/shim/session-worker.ts
+// shim/session-worker.ts
 async function profileNames(ids) {
   const unique = [...new Set(ids.filter(Boolean))];
   if (!unique.length) return /* @__PURE__ */ new Map();
@@ -572,7 +572,7 @@ async function profileNames(ids) {
 }
 var import_node_async_hooks, mutUserAls, canSeeProfit, inTeam, canApprove, isRndEditor;
 var init_session_worker = __esm({
-  "packages/ncptsp-core/shim/session-worker.ts"() {
+  "shim/session-worker.ts"() {
     "use strict";
     import_node_async_hooks = require("node:async_hooks");
     init_admin();
@@ -585,7 +585,7 @@ var init_session_worker = __esm({
   }
 });
 
-// src/lib/spu-code.ts
+// ../../src/lib/spu-code.ts
 function isNonProduct(name, code) {
   if (/TRUNGGIAN/i.test(code)) return true;
   const t = fold(String(name ?? "")).replace(/^(\s*[\(\[][^\)\]]*[\)\]])+\s*/, "").trim();
@@ -603,7 +603,7 @@ function groupOfProduct(name, code) {
 }
 var spuOf, fold, KEYWORDS, PREFIX_GROUP, NON_PRODUCT_NAME;
 var init_spu_code = __esm({
-  "src/lib/spu-code.ts"() {
+  "../../src/lib/spu-code.ts"() {
     "use strict";
     spuOf = (sku) => String(sku ?? "").replace(/^#/, "").trim().toUpperCase().split("-")[0].trim();
     fold = (t) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
@@ -637,7 +637,7 @@ var init_spu_code = __esm({
   }
 });
 
-// src/lib/code-links.ts
+// ../../src/lib/code-links.ts
 async function loadCodeLinks() {
   const { data, error } = await sb.rnd().from("product_code_links").select("id, product_id, test_code, sku_code, launch_date, note, created_at").order("created_at");
   if (error) return [];
@@ -668,7 +668,7 @@ async function lifecycleOf(link) {
 }
 var vnDate, emptyPhase;
 var init_code_links = __esm({
-  "src/lib/code-links.ts"() {
+  "../../src/lib/code-links.ts"() {
     "use strict";
     init_server_only();
     init_admin();
@@ -681,10 +681,10 @@ var init_code_links = __esm({
   }
 });
 
-// src/lib/rnd-options.ts
+// ../../src/lib/rnd-options.ts
 var CYCLE, o, DEFAULT_OPTIONS, DRAFT_ORDER, PLACED_ORDER, normOrderStatus, draftStatuses, flagged;
 var init_rnd_options = __esm({
-  "src/lib/rnd-options.ts"() {
+  "../../src/lib/rnd-options.ts"() {
     "use strict";
     CYCLE = [1, 13, 3, 15, 9, 16, 4, 12, 7, 14, 2, 17];
     o = (values) => values.map((value, i) => ({ value, color: CYCLE[i % CYCLE.length] }));
@@ -719,10 +719,10 @@ var init_rnd_options = __esm({
   }
 });
 
-// src/lib/pipeline-constants.ts
+// ../../src/lib/pipeline-constants.ts
 var STAGES, RND_TEAM_NAME, CRAFT_VIDEO_TYPE, isCraftOnly, stageIndex, trafficFrom, PRODUCT_GROUPS, APPROVAL_OPTS, APPROVAL_FROM_LABEL, APPROVAL_TO_LABEL, PHASE_OPTS, DRAW_OPTS, drawLabel, REVIEW_OPTS, MEDIA_STATUS_OPTS, RESULT_OPTS, RESULT_TO, COMMERCIAL_YES, COMMERCIAL_NO, COMMERCIAL_OPTS, GROUP_OPTS, canDeleteProduct;
 var init_pipeline_constants = __esm({
-  "src/lib/pipeline-constants.ts"() {
+  "../../src/lib/pipeline-constants.ts"() {
     "use strict";
     STAGES = ["p0", "p1", "p2", "p3", "p4", "p5", "p6"];
     RND_TEAM_NAME = "PT S\u1EA3n Ph\u1EA9m";
@@ -772,7 +772,7 @@ var init_pipeline_constants = __esm({
   }
 });
 
-// src/lib/pipeline.ts
+// ../../src/lib/pipeline.ts
 async function getTeams(activeOnly = false) {
   const all = await allTeams();
   return activeOnly ? all.filter((t) => t.is_active) : all;
@@ -885,7 +885,7 @@ async function channelCoverage(codes) {
 }
 var entryDate, inRange, allTeams, getAllProfiles, rndOptionsRaw;
 var init_pipeline = __esm({
-  "src/lib/pipeline.ts"() {
+  "../../src/lib/pipeline.ts"() {
     "use strict";
     init_server_only();
     init_next_cache();
@@ -918,7 +918,7 @@ var init_pipeline = __esm({
   }
 });
 
-// src/lib/kpi-constants.ts
+// ../../src/lib/kpi-constants.ts
 function parseRules(raw) {
   if (!Array.isArray(raw) || raw.length === 0) return "C\u1EA7n \xEDt nh\u1EA5t 1 \u0111i\u1EC1u ki\u1EC7n KPI";
   const out = [];
@@ -933,7 +933,7 @@ function parseRules(raw) {
 }
 var KPI_METRICS, KPI_OPS;
 var init_kpi_constants = __esm({
-  "src/lib/kpi-constants.ts"() {
+  "../../src/lib/kpi-constants.ts"() {
     "use strict";
     KPI_METRICS = {
       views: { label: "L\u01B0\u1EE3t xem", unit: "", group: "traffic", hint: "T\u1ED5ng l\u01B0\u1EE3t xem c\xE1c b\xE0i g\u1EAFn m\xE3" },
@@ -949,7 +949,7 @@ var init_kpi_constants = __esm({
   }
 });
 
-// src/lib/spu-tracking.ts
+// ../../src/lib/spu-tracking.ts
 function saleFlags(stock, sl, R) {
   const inStock = stock > 0;
   return {
@@ -991,7 +991,7 @@ function viewOf(row, opt) {
 }
 var DEFAULT_SPU_RULES;
 var init_spu_tracking = __esm({
-  "src/lib/spu-tracking.ts"() {
+  "../../src/lib/spu-tracking.ts"() {
     "use strict";
     DEFAULT_SPU_RULES = {
       // Phân loại bán THEO SỐ LƯỢNG BÁN 30 NGÀY GẦN NHẤT (SL) (kể cả SPU hết hàng vẫn bán; Tồn xấu chỉ tính SPU còn hàng):
@@ -1014,7 +1014,7 @@ var init_spu_tracking = __esm({
   }
 });
 
-// src/lib/spu-rules.ts
+// ../../src/lib/spu-rules.ts
 function salesRules(v) {
   const d = DEFAULT_SPU_RULES.sales;
   const slowBelow = Math.max(1, Math.round(num(v?.slowBelow, d.slowBelow)));
@@ -1051,7 +1051,7 @@ async function loadVideoWinRules() {
 }
 var SPU_RULES_KEY, num;
 var init_spu_rules = __esm({
-  "src/lib/spu-rules.ts"() {
+  "../../src/lib/spu-rules.ts"() {
     "use strict";
     init_server_only();
     init_admin();
@@ -1062,7 +1062,7 @@ var init_spu_rules = __esm({
   }
 });
 
-// src/lib/channel-market.ts
+// ../../src/lib/channel-market.ts
 async function loadChannelMarkets() {
   try {
     return await cached();
@@ -1072,7 +1072,7 @@ async function loadChannelMarkets() {
 }
 var DEFAULT_MARKET, parseMarket, marketForSql, cached;
 var init_channel_market = __esm({
-  "src/lib/channel-market.ts"() {
+  "../../src/lib/channel-market.ts"() {
     "use strict";
     init_server_only();
     init_next_cache();
@@ -1089,7 +1089,7 @@ var init_channel_market = __esm({
   }
 });
 
-// src/lib/db-gate.ts
+// ../../src/lib/db-gate.ts
 async function heavyRpc(fn, retries = 1, waitMs = 1500) {
   let res = await heavyQuery(async () => await fn());
   for (let a = 0; a < retries && isTimeout2(res.error); a++) {
@@ -1111,7 +1111,7 @@ async function heavyQuery(fn) {
 }
 var MAX, running, waiting, isTimeout2;
 var init_db_gate = __esm({
-  "src/lib/db-gate.ts"() {
+  "../../src/lib/db-gate.ts"() {
     "use strict";
     MAX = 3;
     running = 0;
@@ -1120,7 +1120,7 @@ var init_db_gate = __esm({
   }
 });
 
-// src/lib/sku-overrides.ts
+// ../../src/lib/sku-overrides.ts
 async function loadSkuOverrides() {
   try {
     return new Map((await cached2()).map((r) => [r.sku.toUpperCase(), r.spu_code]));
@@ -1130,7 +1130,7 @@ async function loadSkuOverrides() {
 }
 var cached2;
 var init_sku_overrides = __esm({
-  "src/lib/sku-overrides.ts"() {
+  "../../src/lib/sku-overrides.ts"() {
     "use strict";
     init_server_only();
     init_next_cache();
@@ -1144,7 +1144,7 @@ var init_sku_overrides = __esm({
   }
 });
 
-// src/lib/spu-alias.ts
+// ../../src/lib/spu-alias.ts
 async function loadSpuAliases() {
   try {
     return new Map((await cached3()).map((r) => [r.old_code.toUpperCase(), r.new_code.toUpperCase()]));
@@ -1166,7 +1166,7 @@ function canonPosts(aliases, posts) {
 }
 var cached3, canonOf;
 var init_spu_alias = __esm({
-  "src/lib/spu-alias.ts"() {
+  "../../src/lib/spu-alias.ts"() {
     "use strict";
     init_server_only();
     init_next_cache();
@@ -1181,7 +1181,7 @@ var init_spu_alias = __esm({
   }
 });
 
-// src/lib/staff-teams.ts
+// ../../src/lib/staff-teams.ts
 function buildStaffMatcher(profiles) {
   const ps = profiles.map((p) => ({ ...p, tk: nameTokens(p.name), code: p.teamCode ?? p.team, kd: shiftOf(p.name) }));
   const cache2 = /* @__PURE__ */ new Map();
@@ -1244,7 +1244,7 @@ async function loadStaffLookup() {
 }
 var TEAM_ALIAS, SUFFIX_TEAM, NOISE, fold2, words, nameTokens, hintOf, shiftOf, cached4;
 var init_staff_teams = __esm({
-  "src/lib/staff-teams.ts"() {
+  "../../src/lib/staff-teams.ts"() {
     "use strict";
     init_server_only();
     init_admin();
@@ -1260,7 +1260,7 @@ var init_staff_teams = __esm({
   }
 });
 
-// src/lib/spu-data.ts
+// ../../src/lib/spu-data.ts
 async function loadSpuRows() {
   if (cache && Date.now() - cache.at < 3e5) return cache.rows;
   return (await computeSpuRows(false)).rows;
@@ -1602,7 +1602,7 @@ async function loadSold30(since, today, teamOfLine, teamOfChannel, canon = (c) =
 }
 var DAY4, vnDay2, dayDiff, addDays2, PLATFORM, ADS_TEAM, ADS_TAGS, isAdsTags, VIDEO_DAYS, cache, videoChunk, recentVideos, olderVideos, skuSummaryCached, IMG_BASE, ownImagesCached, ownNamesCached, excludedCached, isCraftName, receiptsCached, CATALOG_CHUNK, CATALOG_CHUNKS, catalogChunk, stockCached, orderGroupsCached;
 var init_spu_data = __esm({
-  "src/lib/spu-data.ts"() {
+  "../../src/lib/spu-data.ts"() {
     "use strict";
     init_server_only();
     init_next_cache();
@@ -1684,7 +1684,7 @@ var init_spu_data = __esm({
   }
 });
 
-// src/lib/video-win-data.ts
+// ../../src/lib/video-win-data.ts
 async function loadFirstDays(ids, days2) {
   const out = /* @__PURE__ */ new Map();
   const uniq = [...new Set(ids.filter(Boolean))];
@@ -1700,14 +1700,14 @@ async function loadFirstDays(ids, days2) {
   return out;
 }
 var init_video_win_data = __esm({
-  "src/lib/video-win-data.ts"() {
+  "../../src/lib/video-win-data.ts"() {
     "use strict";
     init_server_only();
     init_admin();
   }
 });
 
-// src/lib/spu-query.ts
+// ../../src/lib/spu-query.ts
 function viewFromSql(r, q) {
   const sf = saleFlags(r.stock, r.sl30, q.rules);
   const flags = { active: sf.active, inStock: sf.inStock, hot: sf.hot, normal: sf.normal, other: sf.other, slow: sf.slow, bad: sf.bad, star: r.star, win: r.win, winTraffic: r.wt, hasVideo: r.videos > 0 };
@@ -1734,7 +1734,7 @@ function viewFromSql(r, q) {
 }
 var spuReadMode;
 var init_spu_query = __esm({
-  "src/lib/spu-query.ts"() {
+  "../../src/lib/spu-query.ts"() {
     "use strict";
     init_server_only();
     init_admin();
@@ -1749,7 +1749,7 @@ var init_spu_query = __esm({
   }
 });
 
-// src/lib/spu-videos.ts
+// ../../src/lib/spu-videos.ts
 function spuVideos(row, opt, today) {
   const end = opt.endAge ?? 0;
   return row.vids.filter((v) => v.age >= end && v.age < end + opt.days).map((v) => ({
@@ -1766,12 +1766,12 @@ function spuVideos(row, opt, today) {
   })).sort((a, b) => b.date.localeCompare(a.date));
 }
 var init_spu_videos = __esm({
-  "src/lib/spu-videos.ts"() {
+  "../../src/lib/spu-videos.ts"() {
     "use strict";
   }
 });
 
-// src/lib/spu-dash.ts
+// ../../src/lib/spu-dash.ts
 function dashLegacy(rows, q) {
   const { days: days2, endAge, teams, rules: R, win } = q;
   const period = rows.map((r) => viewOf(r, { wh: null, days: days2, endAge, rules: R, teams, pageIds: q.pageIds ?? void 0, win }));
@@ -1838,7 +1838,7 @@ async function loadDashSpu(q) {
 }
 var DASH_GROUPS, dashRpcParams, dashRpc;
 var init_spu_dash = __esm({
-  "src/lib/spu-dash.ts"() {
+  "../../src/lib/spu-dash.ts"() {
     "use strict";
     init_server_only();
     init_next_cache();
@@ -1871,7 +1871,7 @@ var init_spu_dash = __esm({
   }
 });
 
-// src/lib/spu-winflags.ts
+// ../../src/lib/spu-winflags.ts
 function computeWinFlags(posts, sales, rules, saleCode = (c) => c) {
   const first = /* @__PURE__ */ new Map();
   const byCode = /* @__PURE__ */ new Map();
@@ -2034,7 +2034,7 @@ async function loadLaunchWinFlagsByMarket(a) {
 }
 var DAY5, addDays3, vnDay3, cached5, rollingCached, idsOf, union;
 var init_spu_winflags = __esm({
-  "src/lib/spu-winflags.ts"() {
+  "../../src/lib/spu-winflags.ts"() {
     "use strict";
     init_server_only();
     init_next_cache();
@@ -2057,7 +2057,7 @@ var init_spu_winflags = __esm({
   }
 });
 
-// packages/ncptsp-core/entries/rnd.handlers.ts
+// entries/rnd.handlers.ts
 var rnd_handlers_exports = {};
 __export(rnd_handlers_exports, {
   localRndDashboardPage: () => localRndDashboardPage,
@@ -2072,7 +2072,7 @@ __export(rnd_handlers_exports, {
 });
 module.exports = __toCommonJS(rnd_handlers_exports);
 
-// src/lib/rnd-stats-page.ts
+// ../../src/lib/rnd-stats-page.ts
 init_server_only();
 init_data();
 init_pipeline();
@@ -2089,22 +2089,22 @@ async function localRndStatsPage(_user, sp) {
   return { month: m, all, from, to, stats };
 }
 
-// src/lib/rnd-test-codes-page.ts
+// ../../src/lib/rnd-test-codes-page.ts
 init_server_only();
 init_session_worker();
 
-// src/lib/test-codes.ts
+// ../../src/lib/test-codes.ts
 init_server_only();
 init_admin();
 init_session_worker();
 init_tags();
 init_code_links();
 
-// src/lib/test-codes-shared.ts
+// ../../src/lib/test-codes-shared.ts
 init_tags();
 var TEST_CATEGORIES = Object.entries(TEST_CATEGORY_NAMES).map(([key, name]) => ({ key, label: name.replace(/ test$/i, "") }));
 
-// src/lib/test-codes.ts
+// ../../src/lib/test-codes.ts
 var STANDARD = /^T[1-9]\d{4}$/i;
 var codeOf = (cat, n) => `T${cat}${String(n).padStart(4, "0")}`;
 async function maxNumbers() {
@@ -2168,7 +2168,7 @@ async function listTestCodes() {
   });
 }
 
-// src/lib/rnd-test-codes-page.ts
+// ../../src/lib/rnd-test-codes-page.ts
 async function localRndTestCodesPage(user, _sp) {
   const [rows, next] = await Promise.all([listTestCodes(), peekNextCodes()]);
   return {
@@ -2179,7 +2179,7 @@ async function localRndTestCodesPage(user, _sp) {
   };
 }
 
-// src/lib/rnd-settings-page.ts
+// ../../src/lib/rnd-settings-page.ts
 init_server_only();
 init_pipeline();
 init_session_worker();
@@ -2188,17 +2188,17 @@ async function localRndSettingsPage(user, _sp) {
   return { options, canEdit: isRndEditor(user) };
 }
 
-// src/lib/rnd-new-page.ts
+// ../../src/lib/rnd-new-page.ts
 init_server_only();
 init_pipeline();
 
-// src/lib/rnd.ts
+// ../../src/lib/rnd.ts
 init_server_only();
 init_next_cache();
 init_admin();
 init_daily_sales();
 
-// src/lib/rnd-code-stats.ts
+// ../../src/lib/rnd-code-stats.ts
 init_server_only();
 init_admin();
 async function rndCodeStats(items) {
@@ -2224,15 +2224,15 @@ async function rndCodeStats(items) {
   return out;
 }
 
-// src/lib/rnd.ts
+// ../../src/lib/rnd.ts
 init_session_worker();
 
-// src/lib/media.ts
+// ../../src/lib/media.ts
 init_server_only();
 var import_cloudinary = require("cloudinary");
 init_admin();
 
-// src/lib/rnd-constants.ts
+// ../../src/lib/rnd-constants.ts
 var RND_STATUS = {
   researching: "\u0110ang nghi\xEAn c\u1EE9u",
   testing: "\u0110ang test",
@@ -2240,7 +2240,7 @@ var RND_STATUS = {
 };
 var RND_BUCKET = "rnd-images";
 
-// src/lib/media.ts
+// ../../src/lib/media.ts
 var isCld = (path) => /(^|\/)cld-[^/]*$/.test(path);
 var cfg = () => {
   import_cloudinary.v2.config({ secure: true });
@@ -2264,12 +2264,12 @@ function cloudinaryUrl(path, thumb = false) {
   });
 }
 
-// src/lib/rnd.ts
+// ../../src/lib/rnd.ts
 init_pipeline_constants();
 init_code_links();
 init_spu_rules();
 
-// src/lib/eval/rules.ts
+// ../../src/lib/eval/rules.ts
 init_tags();
 function buildMetrics(raw) {
   return {
@@ -2289,7 +2289,7 @@ function checkRules(rules, m) {
 }
 var rulesPass = (checks, match) => checks.length > 0 && (match === "all" ? checks.every((c) => c.pass) : checks.some((c) => c.pass));
 
-// src/lib/rnd.ts
+// ../../src/lib/rnd.ts
 init_kpi_constants();
 async function currentResults(ids) {
   if (!ids.length) return /* @__PURE__ */ new Map();
@@ -2513,27 +2513,27 @@ async function getProductVideos(p) {
   }));
 }
 
-// src/lib/rnd-new-page.ts
+// ../../src/lib/rnd-new-page.ts
 async function localRndNewPage(user, sp) {
   const code = sp.code ?? "";
   const [suggestions, teams] = await Promise.all([getFieldSuggestions(), getTeams(true)]);
   return { code, declare: !!code, suggestions, teams, teamId: user.team_id };
 }
 
-// src/lib/rnd-workspace-page.ts
+// ../../src/lib/rnd-workspace-page.ts
 init_server_only();
 
-// src/lib/rnd-workspace.ts
+// ../../src/lib/rnd-workspace.ts
 init_server_only();
 init_session_worker();
 init_pipeline_constants();
 
-// src/lib/order-cost.ts
+// ../../src/lib/order-cost.ts
 var orderMakeCost = (o2) => Number(o2.cost ?? 0) * (o2.qty && o2.qty > 0 ? Number(o2.qty) : 1);
 var orderOtherCost = (o2) => Number(o2.cost_other ?? 0);
 var orderCost = (o2) => orderMakeCost(o2) + orderOtherCost(o2);
 
-// src/lib/rnd-tables.ts
+// ../../src/lib/rnd-tables.ts
 init_server_only();
 init_admin();
 init_daily_sales();
@@ -2543,7 +2543,7 @@ init_pipeline();
 init_pipeline_constants();
 init_rnd_options();
 
-// src/lib/eval/data.ts
+// ../../src/lib/eval/data.ts
 init_server_only();
 init_admin();
 var STATUS_TEXT = { pass: "\u0110\u1EA1t", partial: "G\u1EA7n \u0111\u1EA1t", weak: "Y\u1EBFu", not_enough: "Ch\u01B0a \u0111\u1EE7 d\u1EEF li\u1EC7u" };
@@ -2581,12 +2581,12 @@ async function getEvaluationsByProduct(ids) {
   return Object.fromEntries(rows.map((e) => [e.product_id, e]));
 }
 
-// src/lib/rnd-score.ts
+// ../../src/lib/rnd-score.ts
 init_server_only();
 init_admin();
 init_session_worker();
 
-// src/lib/rnd-score-calc.ts
+// ../../src/lib/rnd-score-calc.ts
 var DEFAULT_SCORE_CFG = {
   pass: 70,
   fatal: 2,
@@ -2640,7 +2640,7 @@ function combine(cards, cfg2) {
 }
 var fmt = (n) => n.toLocaleString("vi-VN", { maximumFractionDigits: 1 });
 
-// src/lib/rnd-score.ts
+// ../../src/lib/rnd-score.ts
 var SCORE_KEY = "rnd_scorecard";
 async function loadScoreCfg() {
   const { data } = await sb.core().from("settings").select("value").eq("key", SCORE_KEY).maybeSingle();
@@ -2671,7 +2671,7 @@ function rowScoreFor(user, teamId, cards, cfg2) {
   };
 }
 
-// src/lib/rnd-tables.ts
+// ../../src/lib/rnd-tables.ts
 init_kpi_constants();
 var DAY2 = 864e5;
 var vnDate2 = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
@@ -3511,12 +3511,12 @@ async function effectTable(ctx) {
   return { cols, rows };
 }
 
-// src/lib/rnd-workspace-types.ts
+// ../../src/lib/rnd-workspace-types.ts
 var WS_KEYS = ["collection", "approved", "design", "orders", "media", "traffic", "win", "effect"];
 var MEDIA_WS_KEYS = ["collection", "media", "traffic", "win", "effect"];
 var wsKeysFor = (role) => role === "media" ? MEDIA_WS_KEYS : WS_KEYS;
 
-// src/lib/rnd-workspace.ts
+// ../../src/lib/rnd-workspace.ts
 var MONEY_COLS = /* @__PURE__ */ new Set(["price_ref", "expected_cost", "expected_price", "cost", "cost_other", "cost_total", "price", "ads_cost", "margin", "test_cost", "sample_cost", "capital"]);
 function hideMoney(t, keepAdd = false) {
   return {
@@ -3586,7 +3586,7 @@ async function buildWorkspace(user, keys = WS_KEYS) {
   return { tables, counts, at: Date.now(), allowed };
 }
 
-// src/lib/rnd-workspace-page.ts
+// ../../src/lib/rnd-workspace-page.ts
 async function localRndWorkspacePage(user, sp) {
   const asked = (sp.keys ?? "").split(",").filter(Boolean);
   const allowed = wsKeysFor(user.role);
@@ -3595,10 +3595,10 @@ async function localRndWorkspacePage(user, sp) {
   return buildWorkspace(user, valid);
 }
 
-// src/lib/rnd-dashboard-page.ts
+// ../../src/lib/rnd-dashboard-page.ts
 init_server_only();
 
-// src/app/(dash)/rnd/dashboard/flow-evals.ts
+// ../../src/app/(dash)/rnd/dashboard/flow-evals.ts
 init_server_only();
 init_admin();
 init_tags();
@@ -3615,11 +3615,11 @@ async function loadFlowEvals(f) {
   return { rnd, media, both };
 }
 
-// src/lib/rnd-dashboard-page.ts
+// ../../src/lib/rnd-dashboard-page.ts
 init_channel_market();
 init_data();
 
-// src/lib/rnd-channel-traffic.ts
+// ../../src/lib/rnd-channel-traffic.ts
 init_server_only();
 init_next_cache();
 init_admin();
@@ -3672,11 +3672,11 @@ async function load(from, to, market) {
 }
 var rndTrafficCached = (from, to, market = "all") => unstable_cache(() => load(from, to, market), ["rnd-channel-traffic", "v2", from, to, market], { revalidate: 300, tags: [TAG.spuData, TAG.channels] })();
 
-// src/lib/rnd-dash-cache.ts
+// ../../src/lib/rnd-dash-cache.ts
 init_server_only();
 init_next_cache();
 
-// src/lib/rnd-dashboard.ts
+// ../../src/lib/rnd-dashboard.ts
 init_server_only();
 init_admin();
 init_session_worker();
@@ -4001,7 +4001,7 @@ async function winNotices(team, days2 = 14) {
   return { wins, pending, days: days2 };
 }
 
-// src/lib/test-costs.ts
+// ../../src/lib/test-costs.ts
 init_server_only();
 init_admin();
 init_rnd_options();
@@ -4095,7 +4095,7 @@ async function testCostReport(f) {
   };
 }
 
-// src/lib/rnd-dash-cache.ts
+// ../../src/lib/rnd-dash-cache.ts
 init_session_worker();
 var keyOf = (f) => [f.from, f.to, [...f.teams].sort().join(","), f.market ?? "all"];
 function rndDashboardCached(user, f) {
@@ -4106,13 +4106,13 @@ function testCostReportCached(f) {
   return unstable_cache(() => testCostReport(f), ["rnd-test-cost", "v6", ...keyOf(f)], { revalidate: 300 })();
 }
 
-// src/lib/rnd-dashboard-page.ts
+// ../../src/lib/rnd-dashboard-page.ts
 init_pipeline();
 init_spu_rules();
 init_spu_dash();
 init_spu_winflags();
 
-// src/lib/spu-win.ts
+// ../../src/lib/spu-win.ts
 init_server_only();
 init_next_cache();
 init_admin();
@@ -4121,7 +4121,7 @@ init_daily_sales();
 init_spu_alias();
 init_tags();
 
-// src/lib/video-win.ts
+// ../../src/lib/video-win.ts
 function videoWinOf(f, kpi) {
   if (f.unknown) return false;
   const views = Number(f.views) || 0;
@@ -4129,7 +4129,7 @@ function videoWinOf(f, kpi) {
   return rulesPass(checkRules(kpi.rules, buildMetrics({ views, viewers, reactions: Math.round(views * 0.02), clicks: Math.round(views * 0.015), qty_net: 0, posts: 1, videos: 1 })), kpi.match);
 }
 
-// src/lib/spu-win.ts
+// ../../src/lib/spu-win.ts
 init_video_win_data();
 var DAY6 = 864e5;
 var vnDay4 = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
@@ -4287,10 +4287,10 @@ async function spuWinStats(f) {
   };
 }
 
-// src/lib/rnd-dashboard-page.ts
+// ../../src/lib/rnd-dashboard-page.ts
 init_session_worker();
 
-// src/lib/team-scope.ts
+// ../../src/lib/team-scope.ts
 init_server_only();
 init_admin();
 init_data();
@@ -4302,7 +4302,7 @@ function scopedPageIds(f, accounts, scope) {
   return (picked ?? [...mine]).filter((id) => mine.has(id));
 }
 
-// src/lib/rnd-dashboard-page.ts
+// ../../src/lib/rnd-dashboard-page.ts
 function wireJson(value) {
   if (value instanceof Set) return [...value].sort();
   if (value instanceof Map) return Object.fromEntries([...value].map(([k, v]) => [k, wireJson(v)]));
@@ -4378,7 +4378,7 @@ async function localRndDashboardPage(user, sp) {
   };
 }
 
-// src/lib/rnd-milestone-page.ts
+// ../../src/lib/rnd-milestone-page.ts
 init_server_only();
 init_data();
 init_pipeline_constants();
@@ -4396,11 +4396,11 @@ async function localRndMilestonePage(user, sp) {
   return { filters: f, stage, here, asList, list, thumbs, stageCounts, userName: user.full_name };
 }
 
-// src/lib/rnd-kanban-page.ts
+// ../../src/lib/rnd-kanban-page.ts
 init_server_only();
 init_pipeline();
 
-// src/lib/kpi.ts
+// ../../src/lib/kpi.ts
 init_server_only();
 init_admin();
 init_session_worker();
@@ -4446,7 +4446,7 @@ async function latestSessions(productIds) {
   return out;
 }
 
-// src/lib/rnd-kanban-page.ts
+// ../../src/lib/rnd-kanban-page.ts
 init_data();
 init_session_worker();
 async function localRndKanbanPage(user, sp) {
@@ -4491,11 +4491,11 @@ async function localRndKanbanPage(user, sp) {
   };
 }
 
-// src/lib/rnd-detail-page.ts
+// ../../src/lib/rnd-detail-page.ts
 init_server_only();
 init_code_links();
 
-// src/lib/commercial-eval.ts
+// ../../src/lib/commercial-eval.ts
 init_server_only();
 init_admin();
 init_daily_sales();
@@ -4504,7 +4504,7 @@ init_rnd_options();
 init_pipeline();
 init_code_links();
 
-// src/lib/commercial-math.ts
+// ../../src/lib/commercial-math.ts
 var DEFAULT_COMMERCIAL_RULES = {
   opsRatePct: 10,
   minMarginPct: 30,
@@ -4579,7 +4579,7 @@ function evaluateCommercialMath(i, r) {
   };
 }
 
-// src/lib/commercial-eval.ts
+// ../../src/lib/commercial-eval.ts
 var COMMERCIAL_RULES_KEY = "commercial_rules";
 var DAY7 = 864e5;
 var vnDay5 = (d) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(d);
@@ -4670,10 +4670,10 @@ async function evaluateCommercial(productId) {
   return { input, result: evaluateCommercialMath(input, rules), rules, salesCodes, evaluatedAt: (/* @__PURE__ */ new Date()).toISOString() };
 }
 
-// src/lib/rnd-detail-page.ts
+// ../../src/lib/rnd-detail-page.ts
 init_data();
 
-// src/lib/handoff.ts
+// ../../src/lib/handoff.ts
 init_server_only();
 init_admin();
 init_session_worker();
@@ -4701,11 +4701,11 @@ async function latestHandoff(productId) {
   return data ? (await withNames([data]))[0] : null;
 }
 
-// src/lib/rnd-detail-page.ts
+// ../../src/lib/rnd-detail-page.ts
 init_pipeline();
 init_pipeline_constants();
 
-// src/lib/product-chat.ts
+// ../../src/lib/product-chat.ts
 init_server_only();
 init_session_worker();
 init_admin();
@@ -4736,7 +4736,7 @@ async function loadProductMessages(productId, before) {
   return { messages: await toMessages(rows.slice(0, CHAT_PAGE).reverse()), hasMore };
 }
 
-// src/lib/rnd-detail-page.ts
+// ../../src/lib/rnd-detail-page.ts
 init_session_worker();
 init_admin();
 init_tags();

@@ -108,7 +108,7 @@ export default async function RndDetailPage({ params, searchParams }: PageProps<
   const user = await requireUser();
   const { id } = await params;
   const sp = await searchParams;
-  const qsp = { ...asQuery(sp as Record<string, unknown>), id };
+  const qsp = asQuery({ ...(sp as Record<string, unknown>), id });
   const nestPath = nestQueryPath("/rnd/detail", qsp);
   const data = await nestOrLocal(nestRndDetailEnabled(), nestPath, () => localRndDetailPage(user, qsp));
   if (data.notFound) notFound();

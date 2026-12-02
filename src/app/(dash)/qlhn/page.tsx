@@ -69,18 +69,15 @@ export default async function QlhnPage({ searchParams }: PageProps<"/qlhn">) {
   const data = await nestOrLocal(nestQlhnEnabled(), nestPath, () => localQlhnPage(user, qsp));
   const parity = await pageParity(qsp.check, nestQlhnEnabled(), nestPath, data, () => localQlhnPage(user, qsp));
 
-  if ("empty" in data && data.empty) {
-    return <div className="qlhn">{parityBox(parity)}<p>Chưa có team nào đang hoạt động.</p></div>;
-  }
-  if ("missing" in data && data.missing) {
-    return (
-      <div className="qlhn">
-        {parityBox(parity)}
-        <p>{data.missing}{/tr_spu_list/.test(data.missing) ? "" : <> Chạy tay các file còn thiếu trong <code>supabase/migrations</code> (067 đến 074; file nào đã chạy rồi thì bỏ qua) trong Supabase SQL Editor theo thứ tự, sau đó tải lại trang.</>}</p>
-      </div>
-    );
-  }
-  if (!("orders" in data)) {
+  if (data.empty !== false) {
+    if ("missing" in data && data.missing) {
+      return (
+        <div className="qlhn">
+          {parityBox(parity)}
+          <p>{data.missing}{/tr_spu_list/.test(data.missing) ? "" : <> Chạy tay các file còn thiếu trong <code>supabase/migrations</code> (067 đến 074; file nào đã chạy rồi thì bỏ qua) trong Supabase SQL Editor theo thứ tự, sau đó tải lại trang.</>}</p>
+        </div>
+      );
+    }
     return <div className="qlhn">{parityBox(parity)}<p>Chưa có team nào đang hoạt động.</p></div>;
   }
 
@@ -330,7 +327,7 @@ export default async function QlhnPage({ searchParams }: PageProps<"/qlhn">) {
           </div>
           <div className="hint">Gồm cả sản phẩm của đơn chế tác (xếp vào Khác). Cùng nguồn với thẻ Đơn hàng.</div>
         </section>
-        <AgeCard age={mix.age} rev={rev} range={lbl} prevAge={prevMix?.age ?? null} prevRev={prevRev} prevLabel={`${dm(pm.from)} đến ${dm(pm.to)}`} />
+        <AgeCard age={mix.age} rev={rev} range={lbl} prevAge={prevMix?.age ?? null} prevRev={prevRev} prevLabel={`${dm(prev.from)} đến ${dm(prev.to)}`} />
       </div>
 
       {cost && <CostCard delivery={sideOf(0)} order={sideOf(1)} excl={excl} exclHref={exclHref} range={lbl} />}

@@ -73,7 +73,7 @@ export async function localRndDashboardPage(user: CurrentUser, sp: PageQuery) {
   const [videoWin, flowN, rndTraffic] = await Promise.all([pVideoWin, pFlow, pTraffic]);
   const monthly = daysBetween(f.from, f.to) >= 28 && daysBetween(f.from, f.to) <= 31;
   return {
-    view,
+    view: view as "rnd" | "overview",
     isMedia,
     userName: user.full_name,
     notices: null,

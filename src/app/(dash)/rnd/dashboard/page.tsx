@@ -138,7 +138,7 @@ export default async function RndDashboardPage({ searchParams }: PageProps<"/rnd
     </pre>
   );
   // Media: xem Báo cáo đẩy tồn (mặc định) và Báo cáo test mẫu (mã SPU test, lọc được theo team). Quản lý, R&D, Thiết kế 3D: thêm Báo cáo R&D
-  if (view === "test") {
+  if (data.view === "test") {
     return (
       <div className="space-y-3">
         {banner}
@@ -147,7 +147,7 @@ export default async function RndDashboardPage({ searchParams }: PageProps<"/rnd
       </div>
     );
   }
-  const { filters: f, market, teams, accounts, win, costReport, rndTraffic, videoWin, spuRules, monthly } = data;
+  const { filters: f, market, teams, accounts, win, costReport, rndTraffic, videoWin, spuRules, monthly } = data as Exclude<typeof data, { view: "test" }>;
   const dash = data.dash!, d = data.d!, flow = data.flow!;
   const qs = new URLSearchParams(Object.entries(sp).filter(([, v]) => typeof v === "string") as [string, string][]).toString();
   // Danh sách SPU của một trạng thái ở trang Theo dõi SPU: giữ NGUYÊN bộ lọc đang áp dụng (kỳ, team, Page, kênh bán, kho, nhóm hàng) — cùng tham số URL với bộ lọc dùng chung

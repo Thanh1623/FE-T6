@@ -17,17 +17,17 @@ var __copyProps = (to, from, except, desc) => {
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// packages/ncptsp-core/entries/kpi.handlers.ts
+// entries/kpi.handlers.ts
 var kpi_handlers_exports = {};
 __export(kpi_handlers_exports, {
   localKpiPage: () => localKpiPage
 });
 module.exports = __toCommonJS(kpi_handlers_exports);
 
-// src/lib/supabase/admin.ts
+// ../../src/lib/supabase/admin.ts
 var import_supabase_js = require("@supabase/supabase-js");
 
-// src/lib/paging.ts
+// ../../src/lib/paging.ts
 var PAGE_SIZE = 1e3;
 var PARALLEL = 6;
 var isTimeout = (e) => !!e && typeof e === "object" && (e.code === "57014" || /statement timeout/i.test(String(e.message ?? "")));
@@ -55,7 +55,7 @@ async function fetchAll(build) {
   }
 }
 
-// src/lib/supabase/admin.ts
+// ../../src/lib/supabase/admin.ts
 var admin = null;
 function supabaseAdmin() {
   if (process.env.USE_NEST_ALL === "1" && process.env.NCPTSP_WORKER !== "1") {
@@ -73,7 +73,7 @@ var sb = {
   rnd: () => supabaseAdmin().schema("rnd")
 };
 
-// src/lib/data-freshness.ts
+// ../../src/lib/data-freshness.ts
 var DAY = 864e5;
 var vnDay = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
 var SPEC = {
@@ -119,12 +119,12 @@ async function loadFreshness() {
   return { stock: make("stock", stock), orders: make("orders", orders), receipts: make("receipts", receipts), images: make("images", images), videos: make("videos", videos), videoMessage: videos.message };
 }
 
-// packages/ncptsp-core/shim/next-cache.ts
+// shim/next-cache.ts
 function unstable_cache(fn, _keyParts, _opts) {
   return fn;
 }
 
-// src/lib/cache-tags.ts
+// ../../src/lib/cache-tags.ts
 var TAG = {
   sync: "sync",
   // core.sync_runs (giờ cập nhật, lỗi đồng bộ trên sidebar)
@@ -144,11 +144,11 @@ var TAG = {
   // tổng quan giao mẫu (phiếu + video + số bán) — xoá khi phân công / đổi trạng thái phiếu
 };
 
-// src/lib/tiktok/name.ts
+// ../../src/lib/tiktok/name.ts
 var normTikTokName = (s) => s.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 var TT_NAME_PREFIX = "ttn:";
 
-// src/lib/daily-sales.ts
+// ../../src/lib/daily-sales.ts
 var DAY2 = 864e5;
 var vnDay2 = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
 var addDays = (d, n) => new Date(Date.parse(d) + n * DAY2).toISOString().slice(0, 10);
@@ -299,7 +299,7 @@ async function loadDailySalesDb(q) {
   return out.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
 }
 
-// src/lib/rnd-options.ts
+// ../../src/lib/rnd-options.ts
 var CYCLE = [1, 13, 3, 15, 9, 16, 4, 12, 7, 14, 2, 17];
 var o = (values) => values.map((value, i) => ({ value, color: CYCLE[i % CYCLE.length] }));
 var DEFAULT_OPTIONS = {
@@ -323,10 +323,10 @@ var DEFAULT_OPTIONS = {
   review: [{ value: "T\u1ED1t", color: 2 }, { value: "Trung b\xECnh", color: 3 }, { value: "K\xE9m", color: 5 }]
 };
 
-// packages/ncptsp-core/shim/session-worker.ts
+// shim/session-worker.ts
 var import_node_async_hooks = require("node:async_hooks");
 
-// src/lib/roles.ts
+// ../../src/lib/roles.ts
 var ROLE_LABELS = {
   admin: "Qu\u1EA3n l\xFD",
   rnd: "R&D",
@@ -335,16 +335,16 @@ var ROLE_LABELS = {
 };
 var ROLES = Object.keys(ROLE_LABELS);
 
-// packages/ncptsp-core/shim/session-worker.ts
+// shim/session-worker.ts
 var mutUserAls = new import_node_async_hooks.AsyncLocalStorage();
 
-// src/lib/pipeline-constants.ts
+// ../../src/lib/pipeline-constants.ts
 var PRODUCT_GROUPS = { gmv: "GMV", traffic: "Traffic", profit: "Profit", return: "Return" };
 var APPROVAL_FROM_LABEL = { "B\u1EA3n nh\xE1p": "draft", "Ch\u1EDD duy\u1EC7t": "pending", "\u0110\xE3 duy\u1EC7t": "approved", "T\u1EEB ch\u1ED1i": "rejected" };
 var APPROVAL_TO_LABEL = Object.fromEntries(Object.entries(APPROVAL_FROM_LABEL).map(([k, v]) => [v, k]));
 var GROUP_OPTS = Object.entries(PRODUCT_GROUPS).map(([, v], i) => ({ value: v, color: i + 1 }));
 
-// src/lib/pipeline.ts
+// ../../src/lib/pipeline.ts
 var allTeams = unstable_cache(async () => {
   const { data, error } = await sb.core().from("teams").select("id, name, is_active").order("name");
   if (error) throw error;
@@ -364,7 +364,7 @@ var rndOptionsRaw = unstable_cache(async () => {
   return data?.value ?? {};
 }, ["rnd-options"], { tags: [TAG.rndOptions], revalidate: 3600 });
 
-// src/lib/commercial-math.ts
+// ../../src/lib/commercial-math.ts
 var DEFAULT_COMMERCIAL_RULES = {
   opsRatePct: 10,
   minMarginPct: 30,
@@ -376,7 +376,7 @@ var DEFAULT_COMMERCIAL_RULES = {
   minDataQty: 10
 };
 
-// src/lib/commercial-eval.ts
+// ../../src/lib/commercial-eval.ts
 var COMMERCIAL_RULES_KEY = "commercial_rules";
 var num = (v, d, min = 0) => typeof v === "number" && Number.isFinite(v) && v >= min ? v : d;
 function mergeCommercialRules(saved) {
@@ -393,7 +393,7 @@ function mergeCommercialRules(saved) {
   };
 }
 
-// src/lib/kpi-constants.ts
+// ../../src/lib/kpi-constants.ts
 var KPI_METRICS = {
   views: { label: "L\u01B0\u1EE3t xem", unit: "", group: "traffic", hint: "T\u1ED5ng l\u01B0\u1EE3t xem c\xE1c b\xE0i g\u1EAFn m\xE3" },
   viewers: { label: "Ng\u01B0\u1EDDi xem", unit: "", group: "traffic", hint: "C\u1ED9ng d\u1ED3n ng\u01B0\u1EDDi xem c\xE1c b\xE0i" },
@@ -418,7 +418,7 @@ function parseRules(raw) {
   return out;
 }
 
-// src/lib/spu-tracking.ts
+// ../../src/lib/spu-tracking.ts
 var DEFAULT_SPU_RULES = {
   // Phân loại bán THEO SỐ LƯỢNG BÁN 30 NGÀY GẦN NHẤT (SL) (kể cả SPU hết hàng vẫn bán; Tồn xấu chỉ tính SPU còn hàng):
   //   SL < 0 → Khác · SL = 0 → Tồn xấu · SL < slowBelow → Bán chậm · SL < normalBelow → Bán thường · còn lại → Bán chạy
@@ -438,7 +438,7 @@ var DEFAULT_SPU_RULES = {
   restock: { coverDays: 15, minUnits: 10, minSold: 20 }
 };
 
-// src/lib/spu-rules.ts
+// ../../src/lib/spu-rules.ts
 var SPU_RULES_KEY = "spu_rules";
 var num2 = (v, d, min = 0) => typeof v === "number" && Number.isFinite(v) && v >= min ? v : d;
 function salesRules(v) {
@@ -468,7 +468,7 @@ function mergeSpuRules(saved) {
   };
 }
 
-// src/lib/kpi.ts
+// ../../src/lib/kpi.ts
 async function listTemplates(includeInactive = false) {
   let q = sb.rnd().from("kpi_templates").select("id, name, goal_code, line, campaign, rules, match, min_days, min_views, duration_days, is_default, is_active, updated_at").order("goal_code").order("is_default", { ascending: false }).order("name");
   if (!includeInactive) q = q.eq("is_active", true);
@@ -477,7 +477,7 @@ async function listTemplates(includeInactive = false) {
   return data;
 }
 
-// src/lib/kpi-page.ts
+// ../../src/lib/kpi-page.ts
 var KPI_TABS = [
   { id: "data", label: "D\u1EEF li\u1EC7u", desc: "Nh\u1EADp file, \u0111\u1ED3ng b\u1ED9 API, \u0111\u1ED9 m\u1EDBi" },
   { id: "win", label: "Quy t\u1EAFc Win", desc: "\u0110i\u1EC1u ki\u1EC7n ch\u1EA5m Win m\xE3 test v\xE0 SPU" },

@@ -20,14 +20,14 @@ var __copyProps = (to, from, except, desc) => {
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// packages/ncptsp-core/shim/server-only.ts
+// shim/server-only.ts
 var init_server_only = __esm({
-  "packages/ncptsp-core/shim/server-only.ts"() {
+  "shim/server-only.ts"() {
     "use strict";
   }
 });
 
-// src/lib/paging.ts
+// ../../src/lib/paging.ts
 async function withRetry(run) {
   let res = await run();
   for (let n = 1; n <= 3 && res.error && isTimeout(res.error); n++) {
@@ -52,7 +52,7 @@ async function fetchAll(build) {
 }
 var PAGE_SIZE, PARALLEL, isTimeout, PAGE;
 var init_paging = __esm({
-  "src/lib/paging.ts"() {
+  "../../src/lib/paging.ts"() {
     "use strict";
     PAGE_SIZE = 1e3;
     PARALLEL = 6;
@@ -61,7 +61,7 @@ var init_paging = __esm({
   }
 });
 
-// src/lib/supabase/admin.ts
+// ../../src/lib/supabase/admin.ts
 function supabaseAdmin() {
   if (process.env.USE_NEST_ALL === "1" && process.env.NCPTSP_WORKER !== "1") {
     throw new Error("USE_NEST_ALL: Next kh\xF4ng d\xF9ng SUPABASE_SECRET_KEY \u2014 g\u1ECDi nh\u1EA7m fallback");
@@ -73,7 +73,7 @@ function supabaseAdmin() {
 }
 var import_supabase_js, admin, sb;
 var init_admin = __esm({
-  "src/lib/supabase/admin.ts"() {
+  "../../src/lib/supabase/admin.ts"() {
     "use strict";
     init_server_only();
     import_supabase_js = require("@supabase/supabase-js");
@@ -88,7 +88,7 @@ var init_admin = __esm({
   }
 });
 
-// src/lib/kpi-constants.ts
+// ../../src/lib/kpi-constants.ts
 function parseRules(raw) {
   if (!Array.isArray(raw) || raw.length === 0) return "C\u1EA7n \xEDt nh\u1EA5t 1 \u0111i\u1EC1u ki\u1EC7n KPI";
   const out = [];
@@ -103,7 +103,7 @@ function parseRules(raw) {
 }
 var KPI_METRICS, KPI_OPS;
 var init_kpi_constants = __esm({
-  "src/lib/kpi-constants.ts"() {
+  "../../src/lib/kpi-constants.ts"() {
     "use strict";
     KPI_METRICS = {
       views: { label: "L\u01B0\u1EE3t xem", unit: "", group: "traffic", hint: "T\u1ED5ng l\u01B0\u1EE3t xem c\xE1c b\xE0i g\u1EAFn m\xE3" },
@@ -119,10 +119,10 @@ var init_kpi_constants = __esm({
   }
 });
 
-// src/lib/spu-tracking.ts
+// ../../src/lib/spu-tracking.ts
 var DEFAULT_SPU_RULES;
 var init_spu_tracking = __esm({
-  "src/lib/spu-tracking.ts"() {
+  "../../src/lib/spu-tracking.ts"() {
     "use strict";
     DEFAULT_SPU_RULES = {
       // Phân loại bán THEO SỐ LƯỢNG BÁN 30 NGÀY GẦN NHẤT (SL) (kể cả SPU hết hàng vẫn bán; Tồn xấu chỉ tính SPU còn hàng):
@@ -145,7 +145,7 @@ var init_spu_tracking = __esm({
   }
 });
 
-// src/lib/spu-rules.ts
+// ../../src/lib/spu-rules.ts
 function salesRules(v) {
   const d = DEFAULT_SPU_RULES.sales;
   const slowBelow = Math.max(1, Math.round(num(v?.slowBelow, d.slowBelow)));
@@ -178,7 +178,7 @@ async function loadVideoWinRules() {
 }
 var SPU_RULES_KEY, num;
 var init_spu_rules = __esm({
-  "src/lib/spu-rules.ts"() {
+  "../../src/lib/spu-rules.ts"() {
     "use strict";
     init_server_only();
     init_admin();
@@ -189,7 +189,7 @@ var init_spu_rules = __esm({
   }
 });
 
-// packages/ncptsp-core/shim/next-cache.ts
+// shim/next-cache.ts
 function unstable_cache(fn, _keyParts, _opts) {
   return fn;
 }
@@ -205,12 +205,12 @@ function revalidateTag(tag, profile) {
   }).catch((e) => console.error("revalidate webhook l\u1ED7i", tag, e));
 }
 var init_next_cache = __esm({
-  "packages/ncptsp-core/shim/next-cache.ts"() {
+  "shim/next-cache.ts"() {
     "use strict";
   }
 });
 
-// src/lib/cache-tags.ts
+// ../../src/lib/cache-tags.ts
 function bust(...tags) {
   for (const t of tags) {
     try {
@@ -221,7 +221,7 @@ function bust(...tags) {
 }
 var TAG;
 var init_cache_tags = __esm({
-  "src/lib/cache-tags.ts"() {
+  "../../src/lib/cache-tags.ts"() {
     "use strict";
     init_server_only();
     init_next_cache();
@@ -246,7 +246,7 @@ var init_cache_tags = __esm({
   }
 });
 
-// src/lib/spu-alias.ts
+// ../../src/lib/spu-alias.ts
 async function loadSpuAliases() {
   try {
     return new Map((await cached()).map((r) => [r.old_code.toUpperCase(), r.new_code.toUpperCase()]));
@@ -256,7 +256,7 @@ async function loadSpuAliases() {
 }
 var cached, oldCodesOf;
 var init_spu_alias = __esm({
-  "src/lib/spu-alias.ts"() {
+  "../../src/lib/spu-alias.ts"() {
     "use strict";
     init_server_only();
     init_next_cache();
@@ -271,7 +271,7 @@ var init_spu_alias = __esm({
   }
 });
 
-// src/lib/date-range.ts
+// ../../src/lib/date-range.ts
 function resolveRange(range, today) {
   const monthStart = `${today.slice(0, 8)}01`;
   if (range === "today") return { from: today, to: today };
@@ -286,24 +286,24 @@ function resolveRange(range, today) {
 }
 var DAY_MS, shiftDay;
 var init_date_range = __esm({
-  "src/lib/date-range.ts"() {
+  "../../src/lib/date-range.ts"() {
     "use strict";
     DAY_MS = 864e5;
     shiftDay = (d, n) => new Date(Date.parse(d) + n * DAY_MS).toISOString().slice(0, 10);
   }
 });
 
-// src/lib/tiktok/name.ts
+// ../../src/lib/tiktok/name.ts
 var normTikTokName, TT_NAME_PREFIX;
 var init_name = __esm({
-  "src/lib/tiktok/name.ts"() {
+  "../../src/lib/tiktok/name.ts"() {
     "use strict";
     normTikTokName = (s) => s.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
     TT_NAME_PREFIX = "ttn:";
   }
 });
 
-// src/lib/daily-sales.ts
+// ../../src/lib/daily-sales.ts
 function pageOfTags(tags) {
   if (!tags) return "";
   const parts = tags.split(",").map((t) => t.trim());
@@ -428,7 +428,7 @@ async function loadDailySalesDb(q) {
 }
 var DAY, vnDay, addDays, CHANNEL_OF_SOURCE, channelOfSource, winCache, chunks, salesCached;
 var init_daily_sales = __esm({
-  "src/lib/daily-sales.ts"() {
+  "../../src/lib/daily-sales.ts"() {
     "use strict";
     init_server_only();
     init_next_cache();
@@ -470,14 +470,14 @@ var init_daily_sales = __esm({
   }
 });
 
-// src/lib/format.ts
+// ../../src/lib/format.ts
 var init_format = __esm({
-  "src/lib/format.ts"() {
+  "../../src/lib/format.ts"() {
     "use strict";
   }
 });
 
-// src/lib/data.ts
+// ../../src/lib/data.ts
 function todayVN() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(/* @__PURE__ */ new Date());
 }
@@ -591,7 +591,7 @@ async function getProductInfo(codes) {
 }
 var CHANNELS, one, isDate, limitByTeams, getAccounts, getPostsPageCached, catalogCache, getLatestSyncLogs;
 var init_data = __esm({
-  "src/lib/data.ts"() {
+  "../../src/lib/data.ts"() {
     "use strict";
     init_server_only();
     init_date_range();
@@ -635,10 +635,10 @@ var init_data = __esm({
   }
 });
 
-// src/lib/tags.ts
+// ../../src/lib/tags.ts
 var TEST_SHAPE, isTestCode, isSystemTestCode;
 var init_tags = __esm({
-  "src/lib/tags.ts"() {
+  "../../src/lib/tags.ts"() {
     "use strict";
     TEST_SHAPE = /^t(?:[1-9][0-9]{4,}|[a-z]{1,2}[0-9]+)$/;
     isTestCode = (code) => TEST_SHAPE.test(code.toLowerCase());
@@ -646,10 +646,10 @@ var init_tags = __esm({
   }
 });
 
-// src/lib/roles.ts
+// ../../src/lib/roles.ts
 var ROLE_LABELS, ROLES, roleLabel, normalizeRole;
 var init_roles = __esm({
-  "src/lib/roles.ts"() {
+  "../../src/lib/roles.ts"() {
     "use strict";
     ROLE_LABELS = {
       admin: "Qu\u1EA3n l\xFD",
@@ -663,10 +663,10 @@ var init_roles = __esm({
   }
 });
 
-// packages/ncptsp-core/shim/session-worker.ts
+// shim/session-worker.ts
 var import_node_async_hooks, mutUserAls;
 var init_session_worker = __esm({
-  "packages/ncptsp-core/shim/session-worker.ts"() {
+  "shim/session-worker.ts"() {
     "use strict";
     import_node_async_hooks = require("node:async_hooks");
     init_admin();
@@ -675,21 +675,21 @@ var init_session_worker = __esm({
   }
 });
 
-// src/lib/spu-code.ts
+// ../../src/lib/spu-code.ts
 var init_spu_code = __esm({
-  "src/lib/spu-code.ts"() {
+  "../../src/lib/spu-code.ts"() {
     "use strict";
   }
 });
 
-// src/lib/code-links.ts
+// ../../src/lib/code-links.ts
 async function loadCodeLinks() {
   const { data, error } = await sb.rnd().from("product_code_links").select("id, product_id, test_code, sku_code, launch_date, note, created_at").order("created_at");
   if (error) return [];
   return data ?? [];
 }
 var init_code_links = __esm({
-  "src/lib/code-links.ts"() {
+  "../../src/lib/code-links.ts"() {
     "use strict";
     init_server_only();
     init_admin();
@@ -700,10 +700,10 @@ var init_code_links = __esm({
   }
 });
 
-// src/lib/rnd-options.ts
+// ../../src/lib/rnd-options.ts
 var CYCLE, o, DEFAULT_OPTIONS;
 var init_rnd_options = __esm({
-  "src/lib/rnd-options.ts"() {
+  "../../src/lib/rnd-options.ts"() {
     "use strict";
     CYCLE = [1, 13, 3, 15, 9, 16, 4, 12, 7, 14, 2, 17];
     o = (values) => values.map((value, i) => ({ value, color: CYCLE[i % CYCLE.length] }));
@@ -730,10 +730,10 @@ var init_rnd_options = __esm({
   }
 });
 
-// src/lib/pipeline-constants.ts
+// ../../src/lib/pipeline-constants.ts
 var PRODUCT_GROUPS, APPROVAL_FROM_LABEL, APPROVAL_TO_LABEL, RESULT_TO, GROUP_OPTS;
 var init_pipeline_constants = __esm({
-  "src/lib/pipeline-constants.ts"() {
+  "../../src/lib/pipeline-constants.ts"() {
     "use strict";
     PRODUCT_GROUPS = { gmv: "GMV", traffic: "Traffic", profit: "Profit", return: "Return" };
     APPROVAL_FROM_LABEL = { "B\u1EA3n nh\xE1p": "draft", "Ch\u1EDD duy\u1EC7t": "pending", "\u0110\xE3 duy\u1EC7t": "approved", "T\u1EEB ch\u1ED1i": "rejected" };
@@ -743,7 +743,7 @@ var init_pipeline_constants = __esm({
   }
 });
 
-// src/lib/pipeline.ts
+// ../../src/lib/pipeline.ts
 async function getTeams(activeOnly = false) {
   const all = await allTeams();
   return activeOnly ? all.filter((t) => t.is_active) : all;
@@ -900,7 +900,7 @@ async function myQueue(u) {
 }
 var allTeams, getAllProfiles, rndOptionsRaw;
 var init_pipeline = __esm({
-  "src/lib/pipeline.ts"() {
+  "../../src/lib/pipeline.ts"() {
     "use strict";
     init_server_only();
     init_next_cache();
@@ -928,7 +928,7 @@ var init_pipeline = __esm({
   }
 });
 
-// src/lib/meta/graph.ts
+// ../../src/lib/meta/graph.ts
 function appSecretProof(token) {
   const secret = process.env.FB_APP_SECRET;
   return secret ? (0, import_node_crypto.createHmac)("sha256", secret).update(token).digest("hex") : null;
@@ -965,7 +965,7 @@ async function graphAll(path, params, maxPages = 20) {
 }
 var import_node_crypto, GRAPH_VERSION, GRAPH, GraphError, RATE_LIMIT_CODES, TRANSIENT_CODES;
 var init_graph = __esm({
-  "src/lib/meta/graph.ts"() {
+  "../../src/lib/meta/graph.ts"() {
     "use strict";
     init_server_only();
     import_node_crypto = require("node:crypto");
@@ -982,7 +982,7 @@ var init_graph = __esm({
   }
 });
 
-// src/lib/meta/token.ts
+// ../../src/lib/meta/token.ts
 function metaTokens() {
   const out = [];
   if (process.env.FB_USER_TOKEN) out.push({ source: "user", token: process.env.FB_USER_TOKEN });
@@ -1031,7 +1031,7 @@ async function tokenStatuses() {
 }
 var TOKEN_LABELS, REQUIRED_SCOPES, DAY_MS2, cachedStatuses;
 var init_token = __esm({
-  "src/lib/meta/token.ts"() {
+  "../../src/lib/meta/token.ts"() {
     "use strict";
     init_server_only();
     init_next_cache();
@@ -1051,23 +1051,23 @@ var init_token = __esm({
   }
 });
 
-// packages/ncptsp-core/shim/next-server.ts
+// shim/next-server.ts
 var init_next_server = __esm({
-  "packages/ncptsp-core/shim/next-server.ts"() {
+  "shim/next-server.ts"() {
     "use strict";
   }
 });
 
-// src/lib/rnd-workspace-types.ts
+// ../../src/lib/rnd-workspace-types.ts
 var init_rnd_workspace_types = __esm({
-  "src/lib/rnd-workspace-types.ts"() {
+  "../../src/lib/rnd-workspace-types.ts"() {
     "use strict";
   }
 });
 
-// src/lib/rnd-ping.ts
+// ../../src/lib/rnd-ping.ts
 var init_rnd_ping = __esm({
-  "src/lib/rnd-ping.ts"() {
+  "../../src/lib/rnd-ping.ts"() {
     "use strict";
     init_server_only();
     init_next_server();
@@ -1076,23 +1076,23 @@ var init_rnd_ping = __esm({
   }
 });
 
-// src/lib/meta/metrics.ts
+// ../../src/lib/meta/metrics.ts
 var init_metrics = __esm({
-  "src/lib/meta/metrics.ts"() {
+  "../../src/lib/meta/metrics.ts"() {
     "use strict";
   }
 });
 
-// src/lib/platforms.ts
+// ../../src/lib/platforms.ts
 var init_platforms = __esm({
-  "src/lib/platforms.ts"() {
+  "../../src/lib/platforms.ts"() {
     "use strict";
   }
 });
 
-// src/lib/system-log.ts
+// ../../src/lib/system-log.ts
 var init_system_log = __esm({
-  "src/lib/system-log.ts"() {
+  "../../src/lib/system-log.ts"() {
     "use strict";
     init_server_only();
     init_admin();
@@ -1100,10 +1100,10 @@ var init_system_log = __esm({
   }
 });
 
-// src/lib/sync/api-videos.ts
+// ../../src/lib/sync/api-videos.ts
 var BASE;
 var init_api_videos = __esm({
-  "src/lib/sync/api-videos.ts"() {
+  "../../src/lib/sync/api-videos.ts"() {
     "use strict";
     init_server_only();
     init_admin();
@@ -1112,16 +1112,16 @@ var init_api_videos = __esm({
   }
 });
 
-// src/lib/eval/views-window.ts
+// ../../src/lib/eval/views-window.ts
 var init_views_window = __esm({
-  "src/lib/eval/views-window.ts"() {
+  "../../src/lib/eval/views-window.ts"() {
     "use strict";
   }
 });
 
-// src/lib/post-views.ts
+// ../../src/lib/post-views.ts
 var init_post_views = __esm({
-  "src/lib/post-views.ts"() {
+  "../../src/lib/post-views.ts"() {
     "use strict";
     init_server_only();
     init_admin();
@@ -1129,17 +1129,17 @@ var init_post_views = __esm({
   }
 });
 
-// src/lib/eval/rules.ts
+// ../../src/lib/eval/rules.ts
 var init_rules = __esm({
-  "src/lib/eval/rules.ts"() {
+  "../../src/lib/eval/rules.ts"() {
     "use strict";
     init_tags();
   }
 });
 
-// src/lib/eval/engine.ts
+// ../../src/lib/eval/engine.ts
 var init_engine = __esm({
-  "src/lib/eval/engine.ts"() {
+  "../../src/lib/eval/engine.ts"() {
     "use strict";
     init_server_only();
     init_admin();
@@ -1156,28 +1156,28 @@ var init_engine = __esm({
   }
 });
 
-// src/lib/rnd-code-stats.ts
+// ../../src/lib/rnd-code-stats.ts
 var init_rnd_code_stats = __esm({
-  "src/lib/rnd-code-stats.ts"() {
+  "../../src/lib/rnd-code-stats.ts"() {
     "use strict";
     init_server_only();
     init_admin();
   }
 });
 
-// src/lib/rnd-constants.ts
+// ../../src/lib/rnd-constants.ts
 var RND_BUCKET;
 var init_rnd_constants = __esm({
-  "src/lib/rnd-constants.ts"() {
+  "../../src/lib/rnd-constants.ts"() {
     "use strict";
     RND_BUCKET = "rnd-images";
   }
 });
 
-// src/lib/media.ts
+// ../../src/lib/media.ts
 var import_cloudinary;
 var init_media = __esm({
-  "src/lib/media.ts"() {
+  "../../src/lib/media.ts"() {
     "use strict";
     init_server_only();
     import_cloudinary = require("cloudinary");
@@ -1186,10 +1186,10 @@ var init_media = __esm({
   }
 });
 
-// src/lib/rnd.ts
+// ../../src/lib/rnd.ts
 var SIGN_TTL, REUSE_MS, THUMB, sharedThumb;
 var init_rnd = __esm({
-  "src/lib/rnd.ts"() {
+  "../../src/lib/rnd.ts"() {
     "use strict";
     init_server_only();
     init_next_cache();
@@ -1215,50 +1215,50 @@ var init_rnd = __esm({
   }
 });
 
-// src/lib/rnd-metrics.ts
+// ../../src/lib/rnd-metrics.ts
 var init_rnd_metrics = __esm({
-  "src/lib/rnd-metrics.ts"() {
+  "../../src/lib/rnd-metrics.ts"() {
     "use strict";
     init_admin();
     init_rnd();
   }
 });
 
-// src/lib/sales-api.ts
+// ../../src/lib/sales-api.ts
 var init_sales_api = __esm({
-  "src/lib/sales-api.ts"() {
+  "../../src/lib/sales-api.ts"() {
     "use strict";
     init_server_only();
   }
 });
 
-// src/lib/tiktok/api.ts
+// ../../src/lib/tiktok/api.ts
 var init_api = __esm({
-  "src/lib/tiktok/api.ts"() {
+  "../../src/lib/tiktok/api.ts"() {
     "use strict";
     init_server_only();
   }
 });
 
-// src/lib/tiktok/delta.ts
+// ../../src/lib/tiktok/delta.ts
 var init_delta = __esm({
-  "src/lib/tiktok/delta.ts"() {
+  "../../src/lib/tiktok/delta.ts"() {
     "use strict";
   }
 });
 
-// src/lib/sync/snapshots.ts
+// ../../src/lib/sync/snapshots.ts
 var init_snapshots = __esm({
-  "src/lib/sync/snapshots.ts"() {
+  "../../src/lib/sync/snapshots.ts"() {
     "use strict";
     init_server_only();
     init_admin();
   }
 });
 
-// src/lib/sync/tiktok.ts
+// ../../src/lib/sync/tiktok.ts
 var init_tiktok = __esm({
-  "src/lib/sync/tiktok.ts"() {
+  "../../src/lib/sync/tiktok.ts"() {
     "use strict";
     init_server_only();
     init_admin();
@@ -1268,17 +1268,17 @@ var init_tiktok = __esm({
   }
 });
 
-// src/lib/youtube/api.ts
+// ../../src/lib/youtube/api.ts
 var init_api2 = __esm({
-  "src/lib/youtube/api.ts"() {
+  "../../src/lib/youtube/api.ts"() {
     "use strict";
     init_server_only();
   }
 });
 
-// src/lib/sync/youtube.ts
+// ../../src/lib/sync/youtube.ts
 var init_youtube = __esm({
-  "src/lib/sync/youtube.ts"() {
+  "../../src/lib/sync/youtube.ts"() {
     "use strict";
     init_server_only();
     init_admin();
@@ -1288,7 +1288,7 @@ var init_youtube = __esm({
   }
 });
 
-// src/lib/sync/index.ts
+// ../../src/lib/sync/index.ts
 async function setupChannels(userToken, source = "user") {
   const pages = await graphAll("me/accounts", {
     fields: "id,name,access_token,followers_count,instagram_business_account{id,username,name}",
@@ -1325,7 +1325,7 @@ async function setupChannels(userToken, source = "user") {
 }
 var SYNC_LOCK_TTL_MS;
 var init_sync = __esm({
-  "src/lib/sync/index.ts"() {
+  "../../src/lib/sync/index.ts"() {
     "use strict";
     init_server_only();
     init_code_links();
@@ -1350,7 +1350,7 @@ var init_sync = __esm({
   }
 });
 
-// packages/ncptsp-core/entries/extra-pages.handlers.ts
+// entries/extra-pages.handlers.ts
 var extra_pages_handlers_exports = {};
 __export(extra_pages_handlers_exports, {
   TOKEN_LABELS: () => TOKEN_LABELS,
@@ -1370,18 +1370,18 @@ __export(extra_pages_handlers_exports, {
 });
 module.exports = __toCommonJS(extra_pages_handlers_exports);
 
-// src/lib/posts-page.ts
+// ../../src/lib/posts-page.ts
 init_server_only();
 init_spu_rules();
 init_spu_alias();
 init_data();
 init_pipeline();
 
-// src/lib/post-trends.ts
+// ../../src/lib/post-trends.ts
 init_server_only();
 init_admin();
 
-// src/lib/trend.ts
+// ../../src/lib/trend.ts
 var diffDays = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 function trendOf(snaps, maxDays = 14) {
   const s = [...snaps].sort((x, y) => x.date.localeCompare(y.date));
@@ -1406,7 +1406,7 @@ function trendOf(snaps, maxDays = 14) {
   return { totals, days: last, direction: pct > 10 ? "up" : pct < -10 ? "down" : "flat", changePct: pct };
 }
 
-// src/lib/post-trends.ts
+// ../../src/lib/post-trends.ts
 async function postTrends(postIds) {
   const out = /* @__PURE__ */ new Map();
   if (!postIds.length) return out;
@@ -1419,13 +1419,13 @@ async function postTrends(postIds) {
   return out;
 }
 
-// src/lib/team-scope.ts
+// ../../src/lib/team-scope.ts
 init_server_only();
 init_admin();
 init_data();
 var limitAccounts = (accounts, scope) => scope.limited ? accounts.filter((a) => scope.channelIds.includes(a.id)) : accounts;
 
-// src/lib/posts-page.ts
+// ../../src/lib/posts-page.ts
 var POSTS_PAGE_SIZE = 24;
 var POST_SORTS = {
   views: "L\u01B0\u1EE3t xem",
@@ -1469,7 +1469,7 @@ async function localPostsPage(_user, sp) {
   return { filters: f, sort, sku, kind, minv, spu, q, teams, accounts, posts, total, page, pages, products, trends };
 }
 
-// src/lib/users-page.ts
+// ../../src/lib/users-page.ts
 init_server_only();
 init_pipeline();
 init_roles();
@@ -1502,7 +1502,7 @@ async function localUsersPage(user) {
   };
 }
 
-// src/lib/account-page.ts
+// ../../src/lib/account-page.ts
 init_server_only();
 init_pipeline();
 init_session_worker();
@@ -1527,10 +1527,10 @@ async function localAccountPage(user) {
   };
 }
 
-// src/lib/shell-page.ts
+// ../../src/lib/shell-page.ts
 init_server_only();
 
-// src/lib/api-stale.ts
+// ../../src/lib/api-stale.ts
 init_server_only();
 init_next_cache();
 init_admin();
@@ -1542,20 +1542,20 @@ var loadApiStale = unstable_cache(async () => {
   return v;
 }, ["api-stale", "v1"], { tags: [TAG.sync], revalidate: 600 });
 
-// src/lib/shell-page.ts
+// ../../src/lib/shell-page.ts
 init_data();
 init_token();
 init_pipeline();
 init_admin();
 
-// src/lib/tasks-data.ts
+// ../../src/lib/tasks-data.ts
 init_server_only();
 init_pipeline();
 
-// src/lib/nest.ts
+// ../../src/lib/nest.ts
 init_server_only();
 
-// src/lib/tasks-data.ts
+// ../../src/lib/tasks-data.ts
 function tasksTotal(groups) {
   return groups.reduce((n, g) => n + (g.passive ? 0 : g.items.length), 0);
 }
@@ -1564,7 +1564,7 @@ async function localTasks(user) {
   return { groups, total: tasksTotal(groups) };
 }
 
-// src/lib/shell-page.ts
+// ../../src/lib/shell-page.ts
 async function localShellPage(user) {
   const [logs, accounts, tokens, allTeams2, apiStale, tasks] = await Promise.all([
     getLatestSyncLogs(),
@@ -1589,7 +1589,7 @@ async function localShellPage(user) {
   };
 }
 
-// src/lib/rnd-tabs-page.ts
+// ../../src/lib/rnd-tabs-page.ts
 init_server_only();
 init_admin();
 async function localRndTabsPage(_user) {
@@ -1618,7 +1618,7 @@ async function localRndTabsPage(_user) {
   };
 }
 
-// src/lib/register-page.ts
+// ../../src/lib/register-page.ts
 init_server_only();
 init_pipeline();
 async function localRegisterTeams() {
@@ -1626,10 +1626,10 @@ async function localRegisterTeams() {
   return { teams: teams.map((t) => ({ id: t.id, name: t.name })) };
 }
 
-// src/lib/rnd-source.ts
+// ../../src/lib/rnd-source.ts
 init_server_only();
 
-// src/lib/rnd-flow.ts
+// ../../src/lib/rnd-flow.ts
 init_server_only();
 init_rnd_ping();
 init_next_cache();
@@ -1639,7 +1639,7 @@ init_pipeline_constants();
 init_rnd_options();
 init_pipeline();
 
-// src/lib/commercial-eval.ts
+// ../../src/lib/commercial-eval.ts
 init_server_only();
 init_admin();
 init_daily_sales();
@@ -1648,12 +1648,12 @@ init_rnd_options();
 init_pipeline();
 init_code_links();
 
-// src/lib/rnd-flow.ts
+// ../../src/lib/rnd-flow.ts
 async function logEvent(productId, actorId, action, changes = null) {
   await sb.rnd().from("product_events").insert({ product_id: productId, actor_id: actorId, action, changes });
 }
 
-// src/lib/rnd-source.ts
+// ../../src/lib/rnd-source.ts
 init_admin();
 async function takeRndSource(user, productId) {
   if (!/^[0-9a-f-]{36}$/i.test(productId)) throw new Error("M\xE3 s\u1EA3n ph\u1EA9m kh\xF4ng h\u1EE3p l\u1EC7");
@@ -1664,7 +1664,7 @@ async function takeRndSource(user, productId) {
   return { url };
 }
 
-// src/lib/meta-admin-page.ts
+// ../../src/lib/meta-admin-page.ts
 init_server_only();
 init_data();
 init_token();
@@ -1696,10 +1696,10 @@ async function localMetaAdminPage(_user) {
   };
 }
 
-// src/lib/test-results-page.ts
+// ../../src/lib/test-results-page.ts
 init_server_only();
 
-// src/lib/eval/data.ts
+// ../../src/lib/eval/data.ts
 init_server_only();
 init_admin();
 async function listEvaluations(opts = {}) {
@@ -1721,7 +1721,7 @@ async function listEvaluations(opts = {}) {
   });
 }
 
-// src/lib/test-results-page.ts
+// ../../src/lib/test-results-page.ts
 init_data();
 init_pipeline();
 init_admin();
@@ -1740,7 +1740,7 @@ async function localTestResultsPage(_user, _sp) {
   };
 }
 
-// src/lib/tiktok-mut.ts
+// ../../src/lib/tiktok-mut.ts
 init_server_only();
 init_cache_tags();
 init_admin();
@@ -1774,7 +1774,7 @@ async function saveTiktokChannel(_user, input) {
   return { ok: true, name: input.displayName };
 }
 
-// packages/ncptsp-core/entries/extra-pages.handlers.ts
+// entries/extra-pages.handlers.ts
 init_data();
 init_sync();
 init_token();

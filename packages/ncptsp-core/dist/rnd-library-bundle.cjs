@@ -17,14 +17,14 @@ var __copyProps = (to, from, except, desc) => {
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// packages/ncptsp-core/entries/rnd-library.handlers.ts
+// entries/rnd-library.handlers.ts
 var rnd_library_handlers_exports = {};
 __export(rnd_library_handlers_exports, {
   localRndLibraryPage: () => localRndLibraryPage
 });
 module.exports = __toCommonJS(rnd_library_handlers_exports);
 
-// src/lib/date-range.ts
+// ../../src/lib/date-range.ts
 var DAY_MS = 864e5;
 var shiftDay = (d, n) => new Date(Date.parse(d) + n * DAY_MS).toISOString().slice(0, 10);
 function resolveRange(range, today) {
@@ -40,15 +40,15 @@ function resolveRange(range, today) {
   return null;
 }
 
-// packages/ncptsp-core/shim/next-cache.ts
+// shim/next-cache.ts
 function unstable_cache(fn, _keyParts, _opts) {
   return fn;
 }
 
-// src/lib/supabase/admin.ts
+// ../../src/lib/supabase/admin.ts
 var import_supabase_js = require("@supabase/supabase-js");
 
-// src/lib/paging.ts
+// ../../src/lib/paging.ts
 var PAGE_SIZE = 1e3;
 var PARALLEL = 6;
 var isTimeout = (e) => !!e && typeof e === "object" && (e.code === "57014" || /statement timeout/i.test(String(e.message ?? "")));
@@ -76,7 +76,7 @@ async function fetchAll(build) {
   }
 }
 
-// src/lib/supabase/admin.ts
+// ../../src/lib/supabase/admin.ts
 var admin = null;
 function supabaseAdmin() {
   if (process.env.USE_NEST_ALL === "1" && process.env.NCPTSP_WORKER !== "1") {
@@ -94,7 +94,7 @@ var sb = {
   rnd: () => supabaseAdmin().schema("rnd")
 };
 
-// src/lib/cache-tags.ts
+// ../../src/lib/cache-tags.ts
 var TAG = {
   sync: "sync",
   // core.sync_runs (giờ cập nhật, lỗi đồng bộ trên sidebar)
@@ -114,11 +114,11 @@ var TAG = {
   // tổng quan giao mẫu (phiếu + video + số bán) — xoá khi phân công / đổi trạng thái phiếu
 };
 
-// src/lib/tiktok/name.ts
+// ../../src/lib/tiktok/name.ts
 var normTikTokName = (s) => s.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 var TT_NAME_PREFIX = "ttn:";
 
-// src/lib/daily-sales.ts
+// ../../src/lib/daily-sales.ts
 var DAY = 864e5;
 var vnDay = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
 var addDays = (d, n) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
@@ -269,7 +269,7 @@ async function loadDailySalesDb(q) {
   return out.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
 }
 
-// src/lib/data.ts
+// ../../src/lib/data.ts
 function todayVN() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(/* @__PURE__ */ new Date());
 }
@@ -369,7 +369,7 @@ var getLatestSyncLogs = unstable_cache(async () => {
   return [...seen.values()];
 }, ["sync-logs"], { tags: [TAG.sync], revalidate: 600 });
 
-// src/lib/platforms.ts
+// ../../src/lib/platforms.ts
 var PLATFORMS = {
   facebook: { label: "Facebook", color: "var(--series-1)", connected: true },
   instagram: { label: "Instagram", color: "var(--series-2)", connected: false },
@@ -377,7 +377,7 @@ var PLATFORMS = {
   youtube: { label: "YouTube", color: "var(--series-4)", connected: true }
 };
 
-// src/lib/eval/data.ts
+// ../../src/lib/eval/data.ts
 async function listEvaluationResults() {
   const [{ data, error }, { data: decided, error: dErr }] = await Promise.all([
     sb.rnd().from("evaluations").select("code, result, product_id, product:products(name)"),
@@ -394,11 +394,11 @@ async function listEvaluationResults() {
   }));
 }
 
-// src/lib/eval/rules.ts
+// ../../src/lib/eval/rules.ts
 var WIN_RESULTS = ["win", "win_traffic", "win_sp"];
 var isWinResult = (r) => !!r && WIN_RESULTS.includes(r);
 
-// src/lib/rnd-video.ts
+// ../../src/lib/rnd-video.ts
 async function getRndChannels() {
   const { data, error } = await sb.social().from("channels").select("id, name, platform").eq("is_active", true).eq("is_rnd", true).order("created_at");
   if (error) return error.code === "42703" || error.code === "PGRST204" ? null : (() => {
@@ -514,7 +514,7 @@ async function cardProducts(posts, infos) {
   return out;
 }
 
-// src/lib/trend.ts
+// ../../src/lib/trend.ts
 var diffDays = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 function trendOf(snaps, maxDays = 14) {
   const s = [...snaps].sort((x, y) => x.date.localeCompare(y.date));
@@ -539,7 +539,7 @@ function trendOf(snaps, maxDays = 14) {
   return { totals, days: last, direction: pct > 10 ? "up" : pct < -10 ? "down" : "flat", changePct: pct };
 }
 
-// src/lib/post-trends.ts
+// ../../src/lib/post-trends.ts
 async function postTrends(postIds) {
   const out = /* @__PURE__ */ new Map();
   if (!postIds.length) return out;
@@ -552,7 +552,7 @@ async function postTrends(postIds) {
   return out;
 }
 
-// src/lib/rnd-library-page.ts
+// ../../src/lib/rnd-library-page.ts
 var SORTS = { views: true, published_at: true, reactions: true, video_views: true, comments: true };
 var CARD_SIZES = { s: true, m: true, l: true };
 var PAGE_SIZE2 = 30;
