@@ -24,6 +24,8 @@ import {
   asQuery, nestOrLocal, nestQueryPath, nestRndDashboardEnabled, pageParity,
 } from "@/lib/nest";
 
+// Báo cáo nặng (Nest / Supabase); Vercel Pro chờ tối đa 300s khi USE_NEST_ALL.
+export const maxDuration = 300;
 
 // Dashboard R&D — theo LỨA mẫu sưu tầm trong kỳ (mọi khối cùng mẫu số)
 const pct = (v: number | null, digits = 0) => (v === null ? "—" : `${(v * 100).toLocaleString("vi-VN", { maximumFractionDigits: digits })}%`);
