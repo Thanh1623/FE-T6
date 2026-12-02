@@ -1,21 +1,42 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
-import { sb } from "@/lib/supabase/admin";
-import { logEvent } from "@/lib/rnd-flow";
+import { nestApiUrl, nestRndSourceEnabled } from "@/lib/nest";
+import { takeRndSource } from "@/lib/rnd-source";
+import { supabaseAuth } from "@/lib/supabase/server";
 
 // GET /api/rnd/source?product=<id> — team bấm "Lấy source": ghi nhận ai (team nào) lấy rồi chuyển tới kho source của sản phẩm.
 export async function GET(req: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.redirect(new URL("/login", req.url));
-  if (user.role !== "admin" && user.role !== "rnd" && user.role !== "media") return NextResponse.json({ error: "Không có quyền" }, { status: 403 });
+  if (user.role !== "admin" && user.role !== "rnd" && user.role !== "media") {
+    return NextResponse.json({ error: "Không có quyền" }, { status: 403 });
+  }
 
   const id = new URL(req.url).searchParams.get("product") ?? "";
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "Mã sản phẩm không hợp lệ" }, { status: 400 });
-  const { data: p } = await sb.rnd().from("products").select("id, source_url").eq("id", id).maybeSingle();
-  const url = (p?.source_url as string | null)?.trim();
-  // Chỉ chuyển tới http(s) — không chuyển hướng tới scheme lạ (javascript:, data:…)
-  if (!url || !/^https?:\/\//i.test(url)) return NextResponse.json({ error: "Sản phẩm này chưa có link source" }, { status: 404 });
+  try {
+    const { url } = nestRndSourceEnabled()
+      ? await nestSource(id)
+      : await takeRndSource(user, id);
+    return NextResponse.redirect(url);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : "Lỗi";
+    const status = /không hợp lệ/i.test(msg) ? 400 : /chưa có link/i.test(msg) ? 404 : 400;
+    return NextResponse.json({ error: msg }, { status });
+  }
+}
 
-  await logEvent(id, user.id, "source_taken", { team: [null, user.team_id] });
-  return NextResponse.redirect(url);
+async function nestSource(productId: string): Promise<{ url: string }> {
+  const base = nestApiUrl();
+  if (!base) throw new Error("Thiếu NEST_API_URL");
+  const { data } = await (await supabaseAuth()).auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) throw new Error("Chưa đăng nhập");
+  const res = await fetch(`${base}/api/rnd/source?product=${encodeURIComponent(productId)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+  const body = await res.json().catch(() => ({})) as { url?: string; message?: string; error?: string };
+  if (!res.ok) throw new Error(body.message ?? body.error ?? `Nest ${res.status}`);
+  if (!body.url) throw new Error("Sản phẩm này chưa có link source");
+  return { url: body.url };
 }

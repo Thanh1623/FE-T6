@@ -15,6 +15,8 @@ const FILES = [
   "rnd-bundle.cjs",
   "rnd-library-bundle.cjs",
   "sample-push-bundle.cjs",
+  "extra-pages-bundle.cjs",
+  "mut-bundle.cjs",
 ];
 
 const here = path.dirname(fileURLToPath(import.meta.url));

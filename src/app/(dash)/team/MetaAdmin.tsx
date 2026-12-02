@@ -1,38 +1,23 @@
 import Paged from "@/components/Paged";
 import RediscoverButton from "./RediscoverButton";
 import TeamSelect from "./TeamSelect";
-import { getTeams } from "@/lib/pipeline";
-import { sb } from "@/lib/supabase/admin";
-import { fmtDate, fmtDateTime, getLatestSyncLogs } from "@/lib/data";
-import { OPTIONAL_SCOPES, REQUIRED_SCOPES, TOKEN_LABELS, tokenStatuses, type TokenSource, type TokenStatus } from "@/lib/meta/token";
-
-type ChannelRow = {
-  id: string; platform: string; name: string;
-  token_source?: TokenSource | null; last_seen_at?: string | null; team_id?: string | null;
-};
+import { fmtDate, fmtDateTime } from "@/lib/data";
+import { OPTIONAL_SCOPES, REQUIRED_SCOPES, TOKEN_LABELS, type TokenSource, type TokenStatus } from "@/lib/meta/token";
+import { localMetaAdminPage } from "@/lib/meta-admin-page";
+import { nestGet, nestTeamEnabled } from "@/lib/nest";
+import { requireUser } from "@/lib/session";
 
 // Kênh có last_seen_at cũ hơn lần quét mới nhất > 2 ngày → token không còn quyền với kênh đó
 const STALE_MS = 2 * 86_400_000;
 
 // Quản trị token Meta (chỉ Quản lý): trạng thái token, quét lại danh sách kênh, kênh nào phát hiện qua token nào
 export default async function MetaAdmin() {
-  const [tokens, logs, { data: tokenRows }, teams] = await Promise.all([
-    tokenStatuses(), getLatestSyncLogs(), sb.social().rpc("channel_tokens"), getTeams(true),
-  ]);
-
-  // Trước migration 014 chưa có token_source/last_seen_at → đọc không kèm
-  let migrated = true;
-  let channels: ChannelRow[];
-  const full = await sb.social().from("channels")
-    .select("id, platform, name, token_source, last_seen_at, team_id").eq("is_active", true).order("platform").order("name");
-  if (full.error) {
-    migrated = false;
-    const basic = await sb.social().from("channels").select("id, platform, name").eq("is_active", true).order("platform").order("name");
-    if (basic.error) throw basic.error;
-    channels = basic.data;
-  } else channels = full.data as ChannelRow[];
-
-  const hasToken = new Set(((tokenRows ?? []) as { channel_id: string }[]).map((t) => t.channel_id));
+  const user = await requireUser(["admin"]);
+  const data = nestTeamEnabled()
+    ? await nestGet<Awaited<ReturnType<typeof localMetaAdminPage>>>("/team/meta-admin")
+    : await localMetaAdminPage(user);
+  const { tokens, logs, teams, migrated, channels } = data;
+  const hasToken = new Set(data.tokenChannelIds);
   const lastSeenMax = Math.max(0, ...channels.map((c) => (c.last_seen_at ? Date.parse(c.last_seen_at) : 0)));
   const syncOf = new Map(logs.filter((l) => l.job === "channel").map((l) => [l.channel_id, l]));
   const setupLogs = logs.filter((l) => l.job === "setup" && l.channel_id?.startsWith("token:"));

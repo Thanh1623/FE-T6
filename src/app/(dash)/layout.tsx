@@ -6,32 +6,23 @@ import RouteProgress from "@/components/RouteProgress";
 import SyncButton from "@/components/SyncButton";
 import ThemeToggle from "@/components/ThemeToggle";
 import { logout } from "@/app/login/actions";
-import { sb } from "@/lib/supabase/admin";
-import { fmtDate, fmtDateTime, getAccounts, getLatestSyncLogs } from "@/lib/data";
-import { TOKEN_LABELS, tokenStatuses, type TokenSource } from "@/lib/meta/token";
-import { getTeams } from "@/lib/pipeline";
-import { loadTasks } from "@/lib/tasks-data";
+import { fmtDate, fmtDateTime } from "@/lib/data";
+import { TOKEN_LABELS, type TokenSource } from "@/lib/meta/token";
 import FastTip from "@/components/FastTip";
-import { loadApiStale } from "@/lib/api-stale";
+import { localShellPage } from "@/lib/shell-page";
+import { nestGet, nestShellEnabled } from "@/lib/nest";
 
 // Nút "Đồng bộ ngay" (server action syncNow) chạy theo giới hạn thời gian của TRANG đang mở: mặc định quá ngắn so với một lần đồng bộ → máy chủ cắt giữa chừng và trình duyệt báo "An unexpected response was received from the server". Cùng mức với các cron đồng bộ.
 export const maxDuration = 300;
 
 export default async function DashLayout({ children }: LayoutProps<"/">) {
-  // Người dùng + nhật ký đồng bộ + danh sách kênh + token tải SONG SONG (trước đây chờ người dùng xong mới tải các phần còn lại)
-  const [user, logs, accounts, tokens, allTeams, apiStale] = await Promise.all([requireUser(), getLatestSyncLogs(), getAccounts(), tokenStatuses(), getTeams(), loadApiStale().catch(() => null)]);
+  const user = await requireUser();
+  const shell = nestShellEnabled()
+    ? await nestGet<Awaited<ReturnType<typeof localShellPage>>>("/shell")
+    : await localShellPage(user);
+  const { logs, accounts, tokens, teams: allTeams, apiStale } = shell;
   const isStaff = user.role === "admin" || user.role === "rnd";
-  // Số việc chờ (sidebar) tải song song, KHÔNG chặn trang — sidebar nhận Promise và hiện số khi có
-  const badges = Promise.all([
-    loadTasks(user).then((d) => d.total).catch(() => 0),
-    // Việc giao chờ tiếp nhận: người thuộc team nhận thấy số của team mình, Quản lý thấy tất cả (chưa chạy migration 033 → đếm chung như cũ)
-    (async () => {
-      const base = () => sb.rnd().from("handoffs").select("*", { count: "exact", head: true }).eq("status", "pending");
-      if (user.role === "admin" || !user.team_id) return base();
-      const r = await base().eq("team_id", user.team_id);
-      return r.error ? base() : r;
-    })(),
-  ]).then(([tasks, { count }]) => ({ tasks, saobien: count ?? 0 }), () => ({}));
+  const badges = Promise.resolve(shell.badges);
 
   const myTeam = user.team_id ? allTeams.find((t) => t.id === user.team_id)?.name ?? null : null;
   const syncLogs = logs.filter((l) => l.job === "channel" || l.job === "sales");

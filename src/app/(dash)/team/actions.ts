@@ -8,6 +8,7 @@ import { connectTeamPages } from "@/lib/sync";
 import { inspectToken } from "@/lib/meta/token";
 import { TT_NAME_PREFIX } from "@/lib/tiktok/name";
 import { parseTags, resolveTags, saveTagChannels } from "@/lib/team-tags";
+import { viaNest } from "@/lib/nest";
 
 // Chọn / bỏ Page theo dõi của team. Mỗi Page thuộc đúng 1 team (không dùng chung → số liệu team không cộng trùng).
 //   Trưởng team: chọn Page CHƯA có team; bỏ Page của chính team mình.
@@ -19,6 +20,9 @@ function leadTeam(u: CurrentUser, teamIdFromForm: string) {
 }
 
 export async function claimPage(formData: FormData) {
+  return viaNest("TEAM", "claimPage", [formData], () => claimPageLocal(formData));
+}
+async function claimPageLocal(formData: FormData) {
   const user = await requireActionUser(["admin", "rnd"]);
   const channelId = String(formData.get("channel_id") ?? "");
   const teamId = leadTeam(user, String(formData.get("team_id") ?? ""));
@@ -32,6 +36,9 @@ export async function claimPage(formData: FormData) {
 }
 
 export async function releasePage(formData: FormData) {
+  return viaNest("TEAM", "releasePage", [formData], () => releasePageLocal(formData));
+}
+async function releasePageLocal(formData: FormData) {
   const user = await requireActionUser(["admin", "rnd"]);
   const channelId = String(formData.get("channel_id") ?? "");
   let q = sb.social().from("channels").update({ team_id: null }).eq("id", channelId);
@@ -49,6 +56,9 @@ export type TagState = { ok?: boolean; added?: string[]; errors?: string[] };
 // Thêm tag Sapo thủ công cho team (xem lib/team-tags): số bán của đơn mang tag đó được tính cho team.
 //   Trưởng team: tag cho team mình · Quản lý: chọn team đích.
 export async function addTeamTags(_: TagState, formData: FormData): Promise<TagState> {
+  return viaNest("TEAM", "addTeamTags", [_, formData], () => addTeamTagsLocal(_, formData));
+}
+async function addTeamTagsLocal(_: TagState, formData: FormData): Promise<TagState> {
   const user = await requireActionUser(["admin", "rnd"]);
   let teamId: string | null;
   try { teamId = leadTeam(user, String(formData.get("team_id") ?? "")); } catch (e) { return { errors: [(e as Error).message] }; }
@@ -63,6 +73,9 @@ export async function addTeamTags(_: TagState, formData: FormData): Promise<TagS
 
 // Gỡ tag thủ công (xoá kênh tag). Trưởng team chỉ gỡ tag của team mình. Chỉ xoá kênh dạng tag (id "ttn:…"), không xoá Page thật.
 export async function removeTeamTag(formData: FormData) {
+  return viaNest("TEAM", "removeTeamTag", [formData], () => removeTeamTagLocal(formData));
+}
+async function removeTeamTagLocal(formData: FormData) {
   const user = await requireActionUser(["admin", "rnd"]);
   const id = String(formData.get("channel_id") ?? "");
   if (!id.startsWith(TT_NAME_PREFIX)) throw new Error("Không phải tag thủ công");
@@ -84,6 +97,9 @@ export type ConnectState = { ok?: boolean; error?: string; connected?: { platfor
 // Trưởng team (hoặc Quản lý) dán token Facebook cá nhân → kết nối mọi Trang người đó quản trị vào team.
 // Token cá nhân chỉ dùng để đọc danh sách Trang + lấy Page Token, KHÔNG được lưu hay ghi log.
 export async function connectPages(_: ConnectState, formData: FormData): Promise<ConnectState> {
+  return viaNest("TEAM", "connectPages", [_, formData], () => connectPagesLocal(_, formData));
+}
+async function connectPagesLocal(_: ConnectState, formData: FormData): Promise<ConnectState> {
   const user = await requireActionUser(["admin", "rnd"]);
   let teamId: string | null;
   try { teamId = leadTeam(user, String(formData.get("team_id") ?? "")); } catch (e) { return { error: (e as Error).message }; }
@@ -114,6 +130,9 @@ export async function connectPages(_: ConnectState, formData: FormData): Promise
 // Quản lý TẮT kênh (kênh đã xoá / không dùng nữa): ngừng đồng bộ, ẩn khỏi danh sách kênh và mọi thống kê dùng kênh đang hoạt động.
 // Bài đăng cũ vẫn giữ trong hệ thống (không xoá dữ liệu). Bật lại: liên hệ kỹ thuật (đặt is_active = true).
 export async function deactivateChannel(formData: FormData) {
+  return viaNest("TEAM", "deactivateChannel", [formData], () => deactivateChannelLocal(formData));
+}
+async function deactivateChannelLocal(formData: FormData) {
   await requireActionUser(["admin"]);
   const channelId = String(formData.get("channel_id") ?? "");
   if (!channelId) throw new Error("Thiếu kênh");
@@ -125,6 +144,9 @@ export async function deactivateChannel(formData: FormData) {
 
 // Quản lý đánh dấu Page / kênh là Page R&D (video sản phẩm hiện ở trang "Thư viện SP mới" cho mọi team)
 export async function setRndPage(formData: FormData) {
+  return viaNest("TEAM", "setRndPage", [formData], () => setRndPageLocal(formData));
+}
+async function setRndPageLocal(formData: FormData) {
   await requireActionUser(["admin"]);
   const channelId = String(formData.get("channel_id") ?? "");
   const on = String(formData.get("on") ?? "") === "1";

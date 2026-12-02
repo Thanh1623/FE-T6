@@ -29,7 +29,12 @@
     "rnd-kanban:parity": "node --env-file=.env scripts/page-parity.mjs rnd-kanban",
     "rnd-workspace:parity": "node --env-file=.env scripts/page-parity.mjs rnd-workspace",
     "rnd-detail:parity": "node --env-file=.env scripts/page-parity.mjs rnd-detail",
-    "phase7:parity": "pnpm run qlhn:parity && pnpm run rnd-stats:parity && pnpm run rnd-test-codes:parity && pnpm run rnd-settings:parity && pnpm run rnd-new:parity && pnpm run rnd-library:parity && pnpm run sample-push:parity && pnpm run sample-push-overview:parity && pnpm run rnd-dashboard:parity && pnpm run rnd-milestone:parity && pnpm run rnd-kanban:parity && pnpm run rnd-workspace:parity && pnpm run rnd-detail:parity"
+    "phase7:parity": "pnpm run qlhn:parity && pnpm run rnd-stats:parity && pnpm run rnd-test-codes:parity && pnpm run rnd-settings:parity && pnpm run rnd-new:parity && pnpm run rnd-library:parity && pnpm run sample-push:parity && pnpm run sample-push-overview:parity && pnpm run rnd-dashboard:parity && pnpm run rnd-milestone:parity && pnpm run rnd-kanban:parity && pnpm run rnd-workspace:parity && pnpm run rnd-detail:parity",
+    "posts:parity": "node --env-file=.env scripts/page-parity.mjs posts",
+    "users:parity": "node --env-file=.env scripts/page-parity.mjs users",
+    "account:parity": "node --env-file=.env scripts/page-parity.mjs account",
+    "shell:parity": "node --env-file=.env scripts/page-parity.mjs shell",
+    "phase8:parity": "pnpm run posts:parity && pnpm run users:parity && pnpm run account:parity && pnpm run shell:parity"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",

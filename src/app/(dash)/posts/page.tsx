@@ -1,16 +1,14 @@
-import { loadVideoWinRules } from "@/lib/spu-rules";
-import { loadSpuAliases, oldCodesOf } from "@/lib/spu-alias";
 import PostThumb from "@/components/PostThumb";
 import FilterBar from "@/components/FilterBar";
 import ParamSearch from "@/components/ParamSearch";
 import ParamSelect from "@/components/ParamSelect";
-import { fmtDateTime, fmtInt, getAccounts, getPostsPageCached, getProductInfo, limitByTeams, parseFilters, scopePageIds, type PostSku } from "@/lib/data";
-import { getTeams } from "@/lib/pipeline";
+import { fmtDateTime, fmtInt } from "@/lib/data";
 import TeamNotice from "@/components/TeamNotice";
 import TrendSpark from "@/components/TrendSpark";
-import { postTrends } from "@/lib/post-trends";
 import { requireUser } from "@/lib/session";
-import { limitAccounts, type TeamScope } from "@/lib/team-scope";
+import { type TeamScope } from "@/lib/team-scope";
+import { localPostsPage, POSTS_PAGE_SIZE } from "@/lib/posts-page";
+import { asQuery, nestGet, nestPostsEnabled, nestQueryPath } from "@/lib/nest";
 
 const SORTS = {
   views: "Lượt xem",
@@ -21,7 +19,7 @@ const SORTS = {
   comments: "Bình luận",
 } as const;
 
-const PAGE_SIZE = 24;
+const PAGE_SIZE = POSTS_PAGE_SIZE;
 
 // Lọc theo mã sản phẩm gắn trong bài (hashtag mã SP đã nhận diện)
 const SKU_FILTERS = { all: "Tất cả", with: "Đã gắn mã SP", without: "Chưa gắn mã", unknown: "Mã chưa khai báo" } as const;
@@ -31,29 +29,11 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
   // Trang Bài đăng: MỌI tài khoản (mọi vai trò, mọi team) xem được TẤT CẢ bài đăng của mọi Page; muốn xem riêng một team / Page thì tự lọc ở bộ lọc
   const scope: TeamScope = { limited: false, teamId: user.team_id, teamName: null, channelIds: [] };
   const sp = await searchParams;
-  const f = parseFilters(sp);
-  const sort = (typeof sp.sort === "string" && sp.sort in SORTS ? sp.sort : "views") as keyof typeof SORTS;
-  const sku = (typeof sp.sku === "string" && sp.sku in SKU_FILTERS ? sp.sku : "all") as PostSku;
-  const kind = sp.kind === "video" ? "video" : "all";
-  const minv = (["1000", "5000", "10000", "win"].includes(typeof sp.minv === "string" ? sp.minv : "") ? sp.minv : "all") as string;   // lượt xem tối thiểu / Video Win — cùng lựa chọn với ngăn video của trang Theo dõi SPU
-  const viewFilter = minv === "all" ? undefined : minv === "win" ? await loadVideoWinRules() : Number(minv);
-  const spu = typeof sp.spu === "string" && /^[A-Za-z]{1,4}\d{3,}$/.test(sp.spu) ? sp.spu.toUpperCase() : null;   // lọc sẵn theo 1 mã SPU (từ trang Theo dõi SPU)
-
-  const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 80) : "";   // từ khoá tìm kiếm (nội dung bài, mã SP, tên sản phẩm)
-  const teams = await getTeams(true);
-  const accounts = limitByTeams(limitAccounts((await getAccounts()).filter((a) => a.platform === "facebook" || a.platform === "tiktok"), scope), f);
-  const picked = scopePageIds(f, accounts.map((a) => a.id));
-  const shown = picked ? accounts.filter((a) => picked.includes(a.id)) : accounts;
-  // Phân trang ở DB: mỗi trang PAGE_SIZE bài (trước đây kéo và vẽ toàn bộ bài → với nhiều kênh bị lag)
-  const wantPage = Math.max(1, Math.floor(Number(typeof sp.page === "string" ? sp.page : 1)) || 1);
-  const ids = shown.map((a) => a.id);
-  const spuCodes = spu ? [spu, ...oldCodesOf(await loadSpuAliases(), spu)] : undefined;   // SPU đã gộp mã: gồm cả bài còn gắn mã cũ
-  let res = ids.length ? await getPostsPageCached(ids, f.from, f.to, sort, wantPage, PAGE_SIZE, sku, kind, spuCodes, viewFilter, q) : { posts: [], total: 0 };
-  const pages = Math.max(1, Math.ceil(res.total / PAGE_SIZE));
-  const page = Math.min(wantPage, pages);
-  if (page !== wantPage && ids.length) res = await getPostsPageCached(ids, f.from, f.to, sort, page, PAGE_SIZE, sku, kind, spuCodes, viewFilter, q);   // trang yêu cầu quá cuối → lấy trang cuối
-  const { posts, total } = res;
-  const [products, trends] = await Promise.all([getProductInfo(posts.flatMap((p) => p.product_codes)), postTrends(posts.map((p) => p.id))]);
+  const qsp = asQuery(sp as Record<string, unknown>);
+  const data = nestPostsEnabled()
+    ? await nestGet<Awaited<ReturnType<typeof localPostsPage>>>(nestQueryPath("/posts", qsp))
+    : await localPostsPage(user, qsp);
+  const { filters: f, sort, sku, kind, minv, spu, q, teams, accounts, posts, total, page, pages, products, trends } = data;
   // Tag đã được hiểu (mã SP, tuyến, concept, nhân sự) không lặp lại ở dòng hashtag thường
   const structured = (p: (typeof posts)[number], t: string) =>
     p.product_codes.includes(t.toUpperCase()) || p.unknown_codes.includes(t.toUpperCase())
@@ -164,7 +144,7 @@ export default async function PostsPage({ searchParams }: PageProps<"/posts">) {
                       <span key={t} className="rounded bg-page px-1.5 py-0.5 text-xs text-ink-2">#{t}</span>
                     ))}
                   </div>
-                  <div className="mt-2"><TrendSpark trend={trends.get(p.id)} /></div>
+                  <div className="mt-2"><TrendSpark trend={trends[p.id]} /></div>
                   <div className="tabular mt-2 grid grid-cols-3 gap-1 text-xs">
                     {(["views", "viewers", "reactions"] as const).map((k) => (
                       <div key={k}>

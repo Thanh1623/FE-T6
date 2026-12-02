@@ -1,6 +1,7 @@
 "use server";
 
 import { attempt, unwrap } from "@/lib/action-result";
+import { viaNest } from "@/lib/nest";
 import { canApprove, isRndEditor, requireActionUser, type CurrentUser } from "@/lib/session";
 import { sb } from "@/lib/supabase/admin";
 import { createUploadTicket, newImagePath } from "@/lib/media";
@@ -658,33 +659,33 @@ async function setGridImagesImpl(kind: ImageKind, rowId: string, paths: string[]
 // ---------- Hàm gọi từ trình duyệt: trả lỗi thay vì ném (xem lib/action-result) ----------
 
 export async function saveCell(table: TableKey, rowId: string, key: string, value: CellValue) {
-  return attempt(() => saveCellImpl(table, rowId, key, value));
+  return viaNest("GRID", "saveCell", [table, rowId, key, value], () => attempt(() => saveCellImpl(table, rowId, key, value)));
 }
 
 export async function addRow(table: TableKey, values: Record<string, CellValue>) {
-  return attempt(() => addRowImpl(table, values));
+  return viaNest("GRID", "addRow", [table, values], () => attempt(() => addRowImpl(table, values)));
 }
 
 export async function deleteRows(table: TableKey, rowIds: string[]) {
-  return attempt(() => deleteRowsImpl(table, rowIds));
+  return viaNest("GRID", "deleteRows", [table, rowIds], () => attempt(() => deleteRowsImpl(table, rowIds)));
 }
 
 export async function restoreRows(table: TableKey, token: string) {
-  return attempt(() => restoreRowsImpl(table, token));
+  return viaNest("GRID", "restoreRows", [table, token], () => attempt(() => restoreRowsImpl(table, token)));
 }
 
 export async function setGridImages(kind: ImageKind, rowId: string, paths: string[]) {
-  return attempt(() => setGridImagesImpl(kind, rowId, paths));
+  return viaNest("GRID", "setGridImages", [kind, rowId, paths], () => attempt(() => setGridImagesImpl(kind, rowId, paths)));
 }
 
 export async function createGridUpload(kind: ImageKind, rowId: string, fileName: string) {
-  return attempt(() => createGridUploadImpl(kind, rowId, fileName));
+  return viaNest("GRID", "createGridUpload", [kind, rowId, fileName], () => attempt(() => createGridUploadImpl(kind, rowId, fileName)));
 }
 
 export async function attachGridImage(kind: ImageKind, rowId: string, path: string) {
-  return attempt(() => attachGridImageImpl(kind, rowId, path));
+  return viaNest("GRID", "attachGridImage", [kind, rowId, path], () => attempt(() => attachGridImageImpl(kind, rowId, path)));
 }
 
 export async function removeGridImage(kind: ImageKind, rowId: string, path: string) {
-  return attempt(() => removeGridImageImpl(kind, rowId, path));
+  return viaNest("GRID", "removeGridImage", [kind, rowId, path], () => attempt(() => removeGridImageImpl(kind, rowId, path)));
 }

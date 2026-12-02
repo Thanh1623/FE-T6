@@ -6,6 +6,7 @@ import { isRndEditor, requireActionUser } from "@/lib/session";
 import { isTestCode } from "@/lib/tags";
 import { sb } from "@/lib/supabase/admin";
 import { afterApproved, logEvent, revalidateRnd } from "@/lib/rnd-flow";
+import { viaNest } from "@/lib/nest";
 
 // Luồng Media → luồng R&D: team xem xét mẫu Media tự test đạt WIN.
 //   accept: mẫu vào quy trình R&D (từ đây mới tính vào số liệu luồng R&D), chọn điểm vào:
@@ -44,5 +45,5 @@ async function reviewMediaWinImpl(productId: string, decision: "accept" | "dismi
 // ---------- Hàm gọi từ trình duyệt: trả lỗi thay vì ném (xem lib/action-result) ----------
 
 export async function reviewMediaWin(productId: string, decision: "accept" | "dismiss", entry: "win" | "3d", teamId: string | null, note: string, hasStock = false) {
-  return attempt(() => reviewMediaWinImpl(productId, decision, entry, teamId, note, hasStock));
+  return viaNest("MEDIA_FLOW", "reviewMediaWin", [productId, decision, entry, teamId, note, hasStock], () => attempt(() => reviewMediaWinImpl(productId, decision, entry, teamId, note, hasStock)));
 }

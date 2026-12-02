@@ -5,6 +5,7 @@ import { requireActionUser } from "@/lib/session";
 import { sb } from "@/lib/supabase/admin";
 import { createUploadTicket, newImagePath, removeFiles } from "@/lib/media";
 import { CHAT_COLUMNS, loadProductMessages, toMessages, type ChatRow } from "@/lib/product-chat";
+import { viaNest } from "@/lib/nest";
 
 const UUID = /^[0-9a-f-]{36}$/;
 const MAX_LEN = 2000;
@@ -13,33 +14,33 @@ const checkId = (id: string) => { if (!UUID.test(id)) throw new Error("Mẫu kh�
 
 // Tin mới nhất của mẫu (tải lại định kỳ để thấy tin của người khác)
 export async function fetchProductMessages(productId: string) {
-  return attempt(async () => {
+  return viaNest("CHAT", "fetchProductMessages", [productId], () => attempt(async () => {
     await requireActionUser();
     checkId(productId);
     return loadProductMessages(productId);
-  });
+  }));
 }
 
 // Tải thêm tin cũ hơn mốc `before`
 export async function fetchOlderProductMessages(productId: string, before: string) {
-  return attempt(async () => {
+  return viaNest("CHAT", "fetchOlderProductMessages", [productId, before], () => attempt(async () => {
     await requireActionUser();
     checkId(productId);
     return loadProductMessages(productId, before);
-  });
+  }));
 }
 
 // "Vé" tải ảnh đính kèm: trình duyệt đẩy thẳng file lên kho ảnh (thư mục chat/<mã mẫu>/), rồi gửi tin kèm đường dẫn
 export async function createChatImageUpload(productId: string, fileName: string) {
-  return attempt(async () => {
+  return viaNest("CHAT", "createChatImageUpload", [productId, fileName], () => attempt(async () => {
     await requireActionUser();
     checkId(productId);
     return createUploadTicket(newImagePath(`chat/${productId}/`, fileName));
-  });
+  }));
 }
 
 export async function sendProductMessage(productId: string, text: string, imagePaths: string[] = []) {
-  return attempt(async () => {
+  return viaNest("CHAT", "sendProductMessage", [productId, text, imagePaths], () => attempt(async () => {
     const user = await requireActionUser();
     checkId(productId);
     const content = text.trim();
@@ -55,12 +56,12 @@ export async function sendProductMessage(productId: string, text: string, imageP
       throw error;
     }
     return (await toMessages([data as ChatRow]))[0];
-  });
+  }));
 }
 
 // Thu hồi (xoá mềm): chỉ người gửi hoặc Quản lý. Ảnh đính kèm bị xoá khỏi kho
 export async function recallProductMessage(messageId: string) {
-  return attempt(async () => {
+  return viaNest("CHAT", "recallProductMessage", [messageId], () => attempt(async () => {
     const user = await requireActionUser();
     checkId(messageId);
     const { data: m, error: e1 } = await sb.rnd().from("product_messages").select("user_id, image_paths").eq("id", messageId).maybeSingle();
@@ -72,5 +73,5 @@ export async function recallProductMessage(messageId: string) {
     const paths = (m.image_paths as string[] | null) ?? [];
     if (paths.length) await removeFiles(paths).catch((e) => console.error("recall removeFiles:", e));   // lỗi xoá file không làm hỏng việc thu hồi
     return true;
-  });
+  }));
 }

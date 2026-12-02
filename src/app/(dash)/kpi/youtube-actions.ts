@@ -6,11 +6,15 @@ import { sb } from "@/lib/supabase/admin";
 import { TAG, bust } from "@/lib/cache-tags";
 import { resolveChannel, youtubeConfigured } from "@/lib/youtube/api";
 import { activeYouTube, syncYouTubeChannel } from "@/lib/sync/youtube";
+import { viaNest } from "@/lib/nest";
 
 export type YouTubeState = { ok?: boolean; error?: string; lines?: { text: string; ok: boolean }[] };
 
 // Thêm kênh YouTube: mỗi dòng là ID kênh (UC…), @handle hoặc link kênh. Tên + số đăng ký lấy từ YouTube; gán team ở trang Quản lý team (Kênh & Page). Chỉ Quản lý / R&D.
 export async function addYouTubeChannels(input: string): Promise<YouTubeState> {
+  return viaNest("YOUTUBE", "addYouTubeChannels", [input], () => addYouTubeChannelsLocal(input));
+}
+async function addYouTubeChannelsLocal(input: string): Promise<YouTubeState> {
   await requireActionUser(["admin", "rnd"]);
   if (!youtubeConfigured()) return { error: "Chưa cấu hình YOUTUBE_API_KEY (.env.local và Vercel)" };
   const items = [...new Set(String(input ?? "").split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean))].slice(0, 50);
@@ -35,6 +39,9 @@ export async function addYouTubeChannels(input: string): Promise<YouTubeState> {
 
 // Đồng bộ ngay mọi kênh YouTube (kênh mới nhập 400 ngày video; kênh cũ làm mới 30 ngày gần nhất), rồi tách hashtag / gắn mã SPU. Chỉ Quản lý / R&D.
 export async function syncYouTubeNow(): Promise<YouTubeState> {
+  return viaNest("YOUTUBE", "syncYouTubeNow", [], () => syncYouTubeNowLocal());
+}
+async function syncYouTubeNowLocal(): Promise<YouTubeState> {
   await requireActionUser(["admin", "rnd"]);
   if (!youtubeConfigured()) return { error: "Chưa cấu hình YOUTUBE_API_KEY (.env.local và Vercel)" };
   const channels = await activeYouTube();

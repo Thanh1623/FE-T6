@@ -58,6 +58,9 @@ async function fetchAll(build) {
 // src/lib/supabase/admin.ts
 var admin = null;
 function supabaseAdmin() {
+  if (process.env.USE_NEST_ALL === "1" && process.env.NCPTSP_WORKER !== "1") {
+    throw new Error("USE_NEST_ALL: Next kh\xF4ng d\xF9ng SUPABASE_SECRET_KEY \u2014 g\u1ECDi nh\u1EA7m fallback");
+  }
   admin ??= (0, import_supabase_js.createClient)(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SECRET_KEY, {
     auth: { persistSession: false }
   });
@@ -320,6 +323,9 @@ var DEFAULT_OPTIONS = {
   review: [{ value: "T\u1ED1t", color: 2 }, { value: "Trung b\xECnh", color: 3 }, { value: "K\xE9m", color: 5 }]
 };
 
+// packages/ncptsp-core/shim/session-worker.ts
+var import_node_async_hooks = require("node:async_hooks");
+
 // src/lib/roles.ts
 var ROLE_LABELS = {
   admin: "Qu\u1EA3n l\xFD",
@@ -328,6 +334,9 @@ var ROLE_LABELS = {
   media: "Media"
 };
 var ROLES = Object.keys(ROLE_LABELS);
+
+// packages/ncptsp-core/shim/session-worker.ts
+var mutUserAls = new import_node_async_hooks.AsyncLocalStorage();
 
 // src/lib/pipeline-constants.ts
 var PRODUCT_GROUPS = { gmv: "GMV", traffic: "Traffic", profit: "Profit", return: "Return" };

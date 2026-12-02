@@ -115,12 +115,18 @@ var init_paging = __esm({
 
 // src/lib/supabase/admin.ts
 function supabaseAdmin() {
+  if (process.env.USE_NEST_ALL === "1" && process.env.NCPTSP_WORKER !== "1") {
+    throw new Error("USE_NEST_ALL: Next kh\xF4ng d\xF9ng SUPABASE_SECRET_KEY \u2014 g\u1ECDi nh\u1EA7m fallback");
+  }
   admin ??= (0, import_supabase_js.createClient)(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SECRET_KEY, {
     auth: { persistSession: false }
   });
   return admin;
 }
 function supabaseOrders() {
+  if (process.env.USE_NEST_ALL === "1" && process.env.NCPTSP_WORKER !== "1") {
+    throw new Error("USE_NEST_ALL: Next kh\xF4ng d\xF9ng ORDERS_SUPABASE_SECRET_KEY \u2014 g\u1ECDi nh\u1EA7m fallback");
+  }
   return (0, import_supabase_js.createClient)(process.env.ORDERS_SUPABASE_URL, process.env.ORDERS_SUPABASE_SECRET_KEY, {
     auth: { persistSession: false }
   });
@@ -485,11 +491,14 @@ var init_roles = __esm({
 });
 
 // packages/ncptsp-core/shim/session-worker.ts
+var import_node_async_hooks, mutUserAls;
 var init_session_worker = __esm({
   "packages/ncptsp-core/shim/session-worker.ts"() {
     "use strict";
+    import_node_async_hooks = require("node:async_hooks");
     init_admin();
     init_roles();
+    mutUserAls = new import_node_async_hooks.AsyncLocalStorage();
   }
 });
 

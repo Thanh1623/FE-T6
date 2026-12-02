@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
-import { sb } from "@/lib/supabase/admin";
-import { TAG, bust } from "@/lib/cache-tags";
 import { exchangeCode, getUser, tiktokConfigured } from "@/lib/tiktok/api";
+import { nestPost, nestTiktokEnabled } from "@/lib/nest";
+import { saveTiktokChannel } from "@/lib/tiktok-mut";
 
 // GET /api/tiktok/callback?code=…&state=… — TikTok gọi lại sau khi chủ tài khoản đồng ý.
 // Lưu kênh (platform tiktok, gán team) + access/refresh token (schema private). Dữ liệu về ở lần đồng bộ kế tiếp.
@@ -35,23 +35,23 @@ export async function GET(req: Request) {
   try {
     const tok = await exchangeCode(code);
     const info = await getUser(tok.access_token);
-    const channelId = `tt_${tok.open_id}`;
-    const { data: existing } = await sb.social().from("channels").select("team_id").eq("id", channelId).maybeSingle();
-    if (existing?.team_id && existing.team_id !== teamId) return fail("Tài khoản TikTok này đang thuộc team khác");
-
-    const { error: cErr } = await sb.social().from("channels").upsert({
-      id: channelId, platform: "tiktok", name: info.display_name ?? "TikTok", followers_count: info.follower_count ?? null,
-      team_id: teamId, is_active: true, token_source: "user", last_seen_at: new Date().toISOString(),
-    });
-    if (cErr) throw cErr;
-    const { error: tErr } = await sb.social().rpc("save_tiktok_token", {
-      p_channel_id: channelId, p_open_id: tok.open_id, p_access: tok.access_token, p_refresh: tok.refresh_token,
-      p_access_exp: new Date(Date.now() + tok.expires_in * 1000).toISOString(),
-      p_refresh_exp: new Date(Date.now() + tok.refresh_expires_in * 1000).toISOString(), p_scope: tok.scope,
-    });
-    if (tErr) throw tErr;
-    bust(TAG.channels);
-    return done(`tiktok_ok=${encodeURIComponent(info.display_name ?? "TikTok")}`);
+    const input = {
+      channelId: `tt_${tok.open_id}`,
+      displayName: info.display_name ?? "TikTok",
+      followerCount: info.follower_count ?? null,
+      teamId,
+      openId: tok.open_id,
+      access: tok.access_token,
+      refresh: tok.refresh_token,
+      expiresIn: tok.expires_in,
+      refreshExpiresIn: tok.refresh_expires_in,
+      scope: tok.scope,
+    };
+    const saved = nestTiktokEnabled()
+      ? await nestPost<{ ok: true; name: string } | { ok: false; error: string }>("/tiktok/save", input)
+      : await saveTiktokChannel(user, input);
+    if (!saved.ok) return fail(saved.error);
+    return done(`tiktok_ok=${encodeURIComponent(saved.name)}`);
   } catch (e) {
     return fail(e instanceof Error ? e.message : "Không kết nối được TikTok");
   }

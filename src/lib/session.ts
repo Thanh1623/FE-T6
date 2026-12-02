@@ -30,6 +30,14 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const { data } = await (await supabaseAuth()).auth.getClaims();
   const uid = data?.claims?.sub;
   if (!uid) return null;
+  const { nestGet, nestMeEnabled } = await import("@/lib/nest");
+  if (nestMeEnabled()) {
+    try {
+      return await nestGet<CurrentUser>("/me");
+    } catch {
+      return null;
+    }
+  }
   const profile = await profileOf(uid);
   if (!profile?.is_active) return null;
   return {

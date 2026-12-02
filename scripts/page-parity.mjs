@@ -154,6 +154,34 @@ const SPECS = {
     allow: anyAuth,
     cases: [["không có", { id: "00000000-0000-4000-8000-000000000000" }]],
   },
+  posts: {
+    bundle: "extra-pages-bundle.cjs",
+    exportName: "localPostsPage",
+    path: "/posts",
+    allow: anyAuth,
+    cases: [["mặc định", {}]],
+  },
+  users: {
+    bundle: "extra-pages-bundle.cjs",
+    exportName: "localUsersPage",
+    path: "/users",
+    allow: ["admin"],
+    cases: [["mặc định", {}]],
+  },
+  account: {
+    bundle: "extra-pages-bundle.cjs",
+    exportName: "localAccountPage",
+    path: "/account",
+    allow: anyAuth,
+    cases: [["mặc định", {}]],
+  },
+  shell: {
+    bundle: "extra-pages-bundle.cjs",
+    exportName: "localShellPage",
+    path: "/shell",
+    allow: anyAuth,
+    cases: [["mặc định", {}]],
+  },
 };
 
 const spec = SPECS[moduleName];

@@ -79,6 +79,9 @@ async function fetchAll(build) {
 // src/lib/supabase/admin.ts
 var admin = null;
 function supabaseAdmin() {
+  if (process.env.USE_NEST_ALL === "1" && process.env.NCPTSP_WORKER !== "1") {
+    throw new Error("USE_NEST_ALL: Next kh\xF4ng d\xF9ng SUPABASE_SECRET_KEY \u2014 g\u1ECDi nh\u1EA7m fallback");
+  }
   admin ??= (0, import_supabase_js.createClient)(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SECRET_KEY, {
     auth: { persistSession: false }
   });

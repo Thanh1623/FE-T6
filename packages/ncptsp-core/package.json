@@ -16,7 +16,9 @@
     "./qlhn": "./dist/qlhn-bundle.cjs",
     "./rnd": "./dist/rnd-bundle.cjs",
     "./rnd-library": "./dist/rnd-library-bundle.cjs",
-    "./sample-push": "./dist/sample-push-bundle.cjs"
+    "./sample-push": "./dist/sample-push-bundle.cjs",
+    "./extra-pages": "./dist/extra-pages-bundle.cjs",
+    "./mut": "./dist/mut-bundle.cjs"
   },
   "scripts": {
     "build": "node build.mjs && node build-auth.mjs && node build-spu-summary.mjs && node build-videos.mjs && node build-tasks.mjs && node build-pages.mjs",

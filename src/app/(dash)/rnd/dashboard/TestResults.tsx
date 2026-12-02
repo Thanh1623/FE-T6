@@ -1,14 +1,14 @@
 import Link from "next/link";
 import FilterBar from "@/components/FilterBar";
-import { sb } from "@/lib/supabase/admin";
+import { localTestResultsPage } from "@/lib/test-results-page";
+import { asQuery, nestGet, nestQueryPath, nestRndDashboardEnabled } from "@/lib/nest";
 import ResultBadge from "@/components/rnd/ResultBadge";
 import ResultTrendChart from "@/components/rnd/ResultTrendChart";
 import { TREND_SERIES } from "@/lib/rnd-result-series";
-import { getAccounts, daysBetween, fmtDate, todayVN, fmtInt, limitByTeams, parseFilters } from "@/lib/data";
+import { daysBetween, fmtDate, todayVN, fmtInt, limitByTeams, parseFilters } from "@/lib/data";
 import { isRndEditor, type CurrentUser } from "@/lib/session";
-import { getTeams } from "@/lib/pipeline";
 import MediaWinReview, { type WinCandidate } from "./MediaWinReview";
-import { emptyTally, listEvaluations, rates, tally, weekOf, type Evaluation } from "@/lib/eval/data";
+import { emptyTally, rates, tally, weekOf, type Evaluation } from "@/lib/eval/data";
 import { isWinResult, type WinResult } from "@/lib/eval/rules";
 import { isSystemTestCode } from "@/lib/tags";
 import InfoTip from "@/components/InfoTip";
@@ -48,7 +48,11 @@ export default async function TestResults({ sp, user, lead, banner }: { sp: Reco
   const keep = Object.fromEntries(Object.entries(sp).filter(([, v]) => typeof v === "string")) as Record<string, string>;
   const href = (patch: Record<string, string>) => `/rnd/dashboard?${new URLSearchParams({ ...keep, view: "test", age, ...patch })}`;
 
-  const [allEvals, accounts, teams, { data: people }] = await Promise.all([listEvaluations({ testOnly: true }), getAccounts(), getTeams(true), sb.core().from("profiles").select("id, team_id")]);
+  const qsp = asQuery(sp);
+  const fetched = nestRndDashboardEnabled()
+    ? await nestGet<Awaited<ReturnType<typeof localTestResultsPage>>>(nestQueryPath("/rnd/test-results", qsp))
+    : await localTestResultsPage(user, qsp);
+  const { allEvals, accounts, teams, people } = fetched;
   // Lọc theo team (chọn nhiều). Team của mã = team của mẫu, chưa có thì team của người tạo mã
   const teamIds = f.teams.filter((id) => teams.some((t) => t.id === id));
   const teamByUser = new Map((people ?? []).map((p) => [p.id as string, (p.team_id as string | null) ?? null]));

@@ -5,7 +5,7 @@ import { esbuildAliases } from "./build-aliases.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-for (const name of ["spu", "kpi", "team", "qlhn", "rnd", "rnd-library", "sample-push"]) {
+for (const name of ["spu", "kpi", "team", "qlhn", "rnd", "rnd-library", "sample-push", "extra-pages", "mut"]) {
   await esbuild.build({
     entryPoints: [path.join(here, `entries/${name}.handlers.ts`)],
     bundle: true,

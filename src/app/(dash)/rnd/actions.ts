@@ -10,6 +10,7 @@ import { createUploadTicket, newImagePath, removeFiles } from "@/lib/media";
 import { parseRules } from "@/lib/kpi-constants";
 import { evaluateAll } from "@/lib/eval/engine";
 import { retagPosts } from "@/lib/sync";
+import { viaNest } from "@/lib/nest";
 import { categoryOf } from "@/lib/tags";
 
 // Mã mới/đổi mã → bài đăng gắn mã đó được nhận diện + chấm lại ngay (không chờ đồng bộ)
@@ -48,6 +49,9 @@ async function logHistory(productId: string, actorId: string, action: string, ch
 }
 
 export async function createRndProduct(_: FormState, form: FormData): Promise<FormState> {
+  return viaNest("RND", "createRndProduct", [_, form], () => createRndProductLocal(_, form));
+}
+async function createRndProductLocal(_: FormState, form: FormData): Promise<FormState> {
   const user = await requireActionUser([...EDITORS]);
   const v = readForm(form);
   const err = validate(v);
@@ -70,6 +74,9 @@ export async function createRndProduct(_: FormState, form: FormData): Promise<Fo
 }
 
 export async function updateRndProduct(id: string, _: FormState, form: FormData): Promise<FormState> {
+  return viaNest("RND", "updateRndProduct", [id, _, form], () => updateRndProductLocal(id, _, form));
+}
+async function updateRndProductLocal(id: string, _: FormState, form: FormData): Promise<FormState> {
   const user = await requireActionUser([...EDITORS]);
   const v = readForm(form);
   const err = validate(v);
@@ -96,11 +103,16 @@ export async function updateRndProduct(id: string, _: FormState, form: FormData)
 // ---------- Ảnh: trình duyệt tải thẳng lên Storage bằng "vé" server cấp ----------
 
 export async function createImageUpload(productId: string, fileName: string) {
-  await requireActionUser([...EDITORS]);
-  return createUploadTicket(newImagePath(`${productId}/`, fileName));
+  return viaNest("RND", "createImageUpload", [productId, fileName], async () => {
+    await requireActionUser([...EDITORS]);
+    return createUploadTicket(newImagePath(`${productId}/`, fileName));
+  });
 }
 
 export async function attachImage(productId: string, path: string) {
+  return viaNest("RND", "attachImage", [productId, path], () => attachImageLocal(productId, path));
+}
+async function attachImageLocal(productId: string, path: string) {
   const user = await requireActionUser([...EDITORS]);
   if (!path.startsWith(`${productId}/`)) throw new Error("Đường dẫn ảnh không hợp lệ");
   const { data } = await sb.rnd().from("products").select("image_paths").eq("id", productId).single();
@@ -114,6 +126,9 @@ export async function attachImage(productId: string, path: string) {
 }
 
 export async function removeImage(productId: string, path: string) {
+  return viaNest("RND", "removeImage", [productId, path], () => removeImageLocal(productId, path));
+}
+async function removeImageLocal(productId: string, path: string) {
   const user = await requireActionUser([...EDITORS]);
   const { data } = await sb.rnd().from("products").select("image_paths").eq("id", productId).single();
   await sb.rnd().from("products")
@@ -130,6 +145,9 @@ export async function removeImage(productId: string, path: string) {
 const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 export async function startTest(productId: string, _: FormState, form: FormData): Promise<FormState> {
+  return viaNest("RND", "startTest", [productId, _, form], () => startTestLocal(productId, _, form));
+}
+async function startTestLocal(productId: string, _: FormState, form: FormData): Promise<FormState> {
   const user = await requireActionUser([...EDITORS]);
   const goal = String(form.get("goal_code") ?? "");
   const start = String(form.get("start_date") ?? ""), end = String(form.get("end_date") ?? "");
@@ -169,6 +187,9 @@ export async function startTest(productId: string, _: FormState, form: FormData)
 }
 
 export async function endTest(sessionId: string) {
+  return viaNest("RND", "endTest", [sessionId], () => endTestLocal(sessionId));
+}
+async function endTestLocal(sessionId: string) {
   const user = await requireActionUser([...EDITORS]);
   const { data: s, error } = await sb.rnd().from("test_sessions")
     .update({ status: "ended", ended_at: new Date().toISOString(), updated_at: new Date().toISOString() })
@@ -182,6 +203,9 @@ export async function endTest(sessionId: string) {
 
 // Sửa ngày kết thúc / ghi chú của phiên (KPI đã chụp lại thì không sửa ở đây)
 export async function updateSession(sessionId: string, patch: { end_date?: string; note?: string }) {
+  return viaNest("RND", "updateSession", [sessionId, patch], () => updateSessionLocal(sessionId, patch));
+}
+async function updateSessionLocal(sessionId: string, patch: { end_date?: string; note?: string }) {
   const user = await requireActionUser([...EDITORS]);
   const { data: old } = await sb.rnd().from("test_sessions").select("product_id, start_date, end_date, note").eq("id", sessionId).single();
   if (!old) throw new Error("Không tìm thấy phiên test");
@@ -197,6 +221,9 @@ export async function updateSession(sessionId: string, patch: { end_date?: strin
 
 // Huỷ phiên tạo nhầm (chỉ Quản lý, chỉ khi chưa có kết quả xác nhận)
 export async function cancelSession(sessionId: string) {
+  return viaNest("RND", "cancelSession", [sessionId], () => cancelSessionLocal(sessionId));
+}
+async function cancelSessionLocal(sessionId: string) {
   const user = await requireActionUser(["admin"]);
   const { data: s } = await sb.rnd().from("test_sessions").select("product_id, status").eq("id", sessionId).single();
   if (!s) throw new Error("Không tìm thấy phiên test");
@@ -213,6 +240,9 @@ export async function cancelSession(sessionId: string) {
 
 // R&D sửa phân loại mới/cũ (null = để hệ thống tự phân loại), rồi chấm lại ngay
 export async function setAgeOverride(productId: string, age: "new" | "old" | null) {
+  return viaNest("RND", "setAgeOverride", [productId, age], () => setAgeOverrideLocal(productId, age));
+}
+async function setAgeOverrideLocal(productId: string, age: "new" | "old" | null) {
   const user = await requireActionUser([...EDITORS]);
   const { data: old } = await sb.rnd().from("products").select("age_override").eq("id", productId).single();
   await sb.rnd().from("products").update({ age_override: age, updated_by: user.id, updated_at: new Date().toISOString() }).eq("id", productId);
@@ -226,6 +256,9 @@ export async function setAgeOverride(productId: string, age: "new" | "old" | nul
 
 // Duyệt Win (P5): Quản lý hoặc trưởng team của mẫu — logic chung ở lib/rnd-flow (dùng cả cho bảng Duyệt SP Win)
 export async function confirmResult(productId: string, _: FormState, form: FormData): Promise<FormState> {
+  return viaNest("RND", "confirmResult", [productId, _, form], () => confirmResultLocal(productId, _, form));
+}
+async function confirmResultLocal(productId: string, _: FormState, form: FormData): Promise<FormState> {
   const user = await requireActionUser();
   const result = String(form.get("result") ?? "");
   if (!["win", "win_traffic", "win_sp", "fail"].includes(result)) return { error: "Chọn kết quả" };

@@ -3,12 +3,24 @@ import { supabaseAuth } from "@/lib/supabase/server";
 
 /** Next RSC → Nest. Flag `USE_NEST_<MODULE>=1` (TASKS, SPU, …). Off by default. */
 export function nestApiUrl(): string | null {
+  if (process.env.NCPTSP_WORKER === "1") return null;
   const raw = process.env.NEST_API_URL?.replace(/\/$/, "");
   return raw || null;
 }
 
+export function nestAllEnabled(): boolean {
+  return process.env.USE_NEST_ALL === "1" && !!nestApiUrl();
+}
+
 export function nestModuleEnabled(module: string): boolean {
-  return process.env[`USE_NEST_${module}`] === "1" && !!nestApiUrl();
+  return nestAllEnabled() || (process.env[`USE_NEST_${module}`] === "1" && !!nestApiUrl());
+}
+
+/** Mutation modules: `USE_NEST_MUT=1` or `USE_NEST_MUT_<MODULE>=1` or `USE_NEST_ALL=1`. */
+export function nestMutEnabled(module: string): boolean {
+  return nestAllEnabled()
+    || (process.env.USE_NEST_MUT === "1" && !!nestApiUrl())
+    || nestModuleEnabled(`MUT_${module}`);
 }
 
 export const nestTasksEnabled = () => nestModuleEnabled("TASKS");
@@ -28,6 +40,16 @@ export const nestRndMilestoneEnabled = () => nestModuleEnabled("RND_MILESTONE");
 export const nestRndKanbanEnabled = () => nestModuleEnabled("RND_KANBAN");
 export const nestRndDetailEnabled = () => nestModuleEnabled("RND_DETAIL");
 export const nestRndNewEnabled = () => nestModuleEnabled("RND_NEW");
+export const nestMeEnabled = () => nestModuleEnabled("ME");
+export const nestShellEnabled = () => nestModuleEnabled("SHELL");
+export const nestPostsEnabled = () => nestModuleEnabled("POSTS");
+export const nestUsersEnabled = () => nestModuleEnabled("USERS");
+export const nestAccountEnabled = () => nestModuleEnabled("ACCOUNT");
+export const nestRndSourceEnabled = () => nestModuleEnabled("RND_SOURCE");
+export const nestRndTabsEnabled = () => nestModuleEnabled("RND_TABS") || nestRndWorkspaceEnabled();
+export const nestSetupEnabled = () => nestModuleEnabled("SETUP");
+export const nestTiktokEnabled = () => nestModuleEnabled("TIKTOK");
+export const nestRegisterEnabled = () => nestModuleEnabled("REGISTER");
 
 export function asQuery(sp: Record<string, unknown>): Record<string, string> {
   const out: Record<string, string> = {};
@@ -47,14 +69,27 @@ export function nestQueryPath(path: string, query: Record<string, string>): stri
   return s ? `${path}?${s}` : path;
 }
 
-export async function nestGet<T>(path: string): Promise<T> {
-  const base = nestApiUrl();
-  if (!base) throw new Error("Thiếu NEST_API_URL");
+async function nestToken(): Promise<string> {
   const { data } = await (await supabaseAuth()).auth.getSession();
   const token = data.session?.access_token;
   if (!token) throw new Error("Chưa đăng nhập");
+  return token;
+}
+
+function nestErrorMessage(status: number, body: string): string {
+  try {
+    const json = JSON.parse(body) as { message?: unknown };
+    if (typeof json.message === "string") return json.message;
+    if (Array.isArray(json.message)) return json.message.map(String).join("; ");
+  } catch { /* not json */ }
+  return body || `Nest ${status}`;
+}
+
+export async function nestGet<T>(path: string, token?: string): Promise<T> {
+  const base = nestApiUrl();
+  if (!base) throw new Error("Thiếu NEST_API_URL");
   const res = await fetch(`${base}/api${path}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token ?? await nestToken()}` },
     cache: "no-store",
   });
   if (res.status === 404) {
@@ -63,9 +98,108 @@ export async function nestGet<T>(path: string): Promise<T> {
   }
   if (!res.ok) {
     const text = await res.text().catch(() => "");
-    throw new Error(text || `Nest ${res.status}`);
+    throw new Error(nestErrorMessage(res.status, text));
   }
   return res.json() as Promise<T>;
+}
+
+export async function nestPost<T>(path: string, body: unknown, token?: string): Promise<T> {
+  const base = nestApiUrl();
+  if (!base) throw new Error("Thiếu NEST_API_URL");
+  const res = await fetch(`${base}/api${path}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token ?? await nestToken()}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(nestErrorMessage(res.status, text));
+  }
+  return res.json() as Promise<T>;
+}
+
+export async function nestPublicGet<T>(path: string): Promise<T> {
+  const base = nestApiUrl();
+  if (!base) throw new Error("Thiếu NEST_API_URL");
+  const res = await fetch(`${base}/api${path}`, { cache: "no-store" });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(nestErrorMessage(res.status, text));
+  }
+  return res.json() as Promise<T>;
+}
+
+export async function nestPublicPost<T>(path: string, body: unknown): Promise<T> {
+  const base = nestApiUrl();
+  if (!base) throw new Error("Thiếu NEST_API_URL");
+  const res = await fetch(`${base}/api${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(nestErrorMessage(res.status, text));
+  }
+  return res.json() as Promise<T>;
+}
+
+async function encodeFile(file: File) {
+  const b64 = Buffer.from(await file.arrayBuffer()).toString("base64");
+  return { $file: { name: file.name, type: file.type, b64 } };
+}
+
+export async function encodeMutArgs(args: unknown[]): Promise<unknown[]> {
+  return Promise.all(args.map(async (arg) => {
+    if (typeof File !== "undefined" && arg instanceof File) return encodeFile(arg);
+    if (typeof FormData !== "undefined" && arg instanceof FormData) {
+      const form: Record<string, unknown> = {};
+      for (const [k, v] of arg.entries()) {
+        const encoded = typeof v === "string" ? v : await encodeFile(v);
+        if (k in form) {
+          const cur = form[k];
+          form[k] = Array.isArray(cur) ? [...cur, encoded] : [cur, encoded];
+        } else form[k] = encoded;
+      }
+      return { $form: form };
+    }
+    return arg;
+  }));
+}
+
+function unwrapMutResult<T>(result: { $redirect?: string; $ok?: boolean } & T): T {
+  if (result && typeof result === "object" && "$redirect" in result && typeof result.$redirect === "string") {
+    throw Object.assign(new Error("NEST_REDIRECT"), { $redirect: result.$redirect });
+  }
+  if (result && typeof result === "object" && "$ok" in result && Object.keys(result).length === 1) {
+    return undefined as T;
+  }
+  return result;
+}
+
+export async function viaNest<T>(module: string, op: string, args: unknown[], local: () => Promise<T>): Promise<T> {
+  if (!nestMutEnabled(module)) return local();
+  const result = await nestPost<{ $redirect?: string; $ok?: boolean } & T>(`/mut/${module}/${op}`, { args: await encodeMutArgs(args) });
+  if (result && typeof result === "object" && "$redirect" in result && typeof result.$redirect === "string") {
+    const { redirect } = await import("next/navigation");
+    redirect(result.$redirect);
+  }
+  return unwrapMutResult(result);
+}
+
+export async function viaNestPublic<T>(op: string, args: unknown[], local: () => Promise<T>): Promise<T> {
+  if (!nestRegisterEnabled()) return local();
+  const result = await nestPublicPost<{ $redirect?: string; $ok?: boolean } & T>("/register", { args: await encodeMutArgs(args) });
+  if (result && typeof result === "object" && "$redirect" in result && typeof result.$redirect === "string") {
+    const { redirect } = await import("next/navigation");
+    redirect(result.$redirect);
+  }
+  return unwrapMutResult(result);
 }
 
 /** Drop signed-URL tokens + workspace `at` so Nest ↔ Next JSON can match. */

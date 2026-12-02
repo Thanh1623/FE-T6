@@ -7,6 +7,7 @@ import { getRndOptions } from "@/lib/pipeline";
 import { OPTION_KEYS, type Opt, type OptionKey } from "@/lib/rnd-options";
 import { revalidateRnd } from "@/lib/rnd-flow";
 import { TAG, bust } from "@/lib/cache-tags";
+import { viaNest } from "@/lib/nest";
 
 // Ô chọn 1 giá trị: đổi tên lựa chọn thì sửa luôn dữ liệu cũ (ô chọn nhiều — dòng SP, loại đá, màu — giữ nguyên chữ cũ)
 const CASCADE: Partial<Record<OptionKey, { table: string; cols: string[] }>> = {
@@ -45,5 +46,5 @@ async function saveOptionListImpl(key: OptionKey, list: Opt[], renames: [string,
 // ---------- Hàm gọi từ trình duyệt: trả lỗi thay vì ném (xem lib/action-result) ----------
 
 export async function saveOptionList(key: OptionKey, list: Opt[], renames: [string, string][]) {
-  return attempt(() => saveOptionListImpl(key, list, renames));
+  return viaNest("RND_SETTINGS", "saveOptionList", [key, list, renames], () => attempt(() => saveOptionListImpl(key, list, renames)));
 }

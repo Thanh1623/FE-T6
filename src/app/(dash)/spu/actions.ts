@@ -12,6 +12,7 @@ import { applyOverrides, loadSkuOverrides } from "@/lib/sku-overrides";
 import { invalidateImportWindow } from "@/lib/daily-sales";
 import { refreshTeamLines } from "@/lib/team-lines";
 import { logged } from "@/lib/system-log";
+import { viaNest } from "@/lib/nest";
 
 export type ImportState = { ok?: boolean; error?: string; imported?: number; skipped?: number; warehouses?: number; file?: string; stock?: number; incoming?: number; spus?: number; wide?: boolean; skus?: number; hasCost?: boolean; hasPrice?: boolean };
 
@@ -214,11 +215,11 @@ const sumSales = (r: SalesImportState) => `${r.file ?? ""} · ${n0(r.imported)} 
 const detSales = (r: SalesImportState) => ({ file: r.file, rows: r.imported, orders: r.orders, qty: r.qty, from: r.from, to: r.to, removedLines: r.removedLines, cancelled: r.cancelled, refunds: r.refunds });
 
 export async function importInventory(prev: ImportState, form: FormData): Promise<ImportState> {
-  return logged("import_inventory", ["admin", "rnd"], () => importInventoryRaw(prev, form), sumInv, detInv);
+  return viaNest("SPU", "importInventory", [prev, form], () => logged("import_inventory", ["admin", "rnd"], () => importInventoryRaw(prev, form), sumInv, detInv));
 }
 export async function importInventoryParsed(arg: { fileName: string; payload: string }): Promise<ImportState> {
-  return logged("import_inventory", ["admin", "rnd"], () => importInventoryParsedRaw(arg), sumInv, detInv);
+  return viaNest("SPU", "importInventoryParsed", [arg], () => logged("import_inventory", ["admin", "rnd"], () => importInventoryParsedRaw(arg), sumInv, detInv));
 }
 export async function importSales(prev: SalesImportState, form: FormData): Promise<SalesImportState> {
-  return logged("import_sales", ["admin", "rnd"], () => importSalesRaw(prev, form), sumSales, detSales);
+  return viaNest("SPU", "importSales", [prev, form], () => logged("import_sales", ["admin", "rnd"], () => importSalesRaw(prev, form), sumSales, detSales));
 }

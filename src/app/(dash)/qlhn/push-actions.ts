@@ -5,6 +5,7 @@ import { requireActionUser } from "@/lib/session";
 import { sb } from "@/lib/supabase/admin";
 import { getTeams } from "@/lib/pipeline";
 import { loadPushRequests } from "@/lib/team-push";
+import { viaNest } from "@/lib/nest";
 
 // Yêu cầu đẩy hàng (bảng 3 của QLHH, migration 085): Quản lý giao cho team; team cập nhật trạng thái. Hoàn thành chỉ được xác nhận khi số video THỰC TẾ team đã đăng cho SPU từ ngày tạo yêu cầu đạt mục tiêu.
 export type PushResult = { ok: true } | { ok: false; error: string };
@@ -12,6 +13,9 @@ const fail = (error: string): PushResult => ({ ok: false, error });
 const missing = (e: { code?: string; message?: string } | null) => e?.code === "PGRST205" || e?.code === "42P01" || /push_requests/.test(e?.message ?? "");
 
 export async function createPushRequest(input: { code: string; team: string; priority: string; target: number; due: string | null; note: string }): Promise<PushResult> {
+  return viaNest("QLHN", "createPushRequest", [input], () => createPushRequestLocal(input));
+}
+async function createPushRequestLocal(input: { code: string; team: string; priority: string; target: number; due: string | null; note: string }): Promise<PushResult> {
   const user = await requireActionUser(["admin"]);
   const code = input.code.trim().toUpperCase();
   if (!/^[A-Z0-9]{2,20}$/.test(code)) return fail("Mã SPU không hợp lệ");
@@ -31,6 +35,9 @@ export async function createPushRequest(input: { code: string; team: string; pri
 }
 
 export async function setPushStatus(id: number, status: "todo" | "doing" | "done"): Promise<PushResult> {
+  return viaNest("QLHN", "setPushStatus", [id, status], () => setPushStatusLocal(id, status));
+}
+async function setPushStatusLocal(id: number, status: "todo" | "doing" | "done"): Promise<PushResult> {
   const user = await requireActionUser();   // Quản lý, hoặc trưởng team của team được giao
   if (!["todo", "doing", "done"].includes(status)) return fail("Trạng thái không hợp lệ");
   const all = await loadPushRequests(null).catch(() => []);
@@ -48,6 +55,9 @@ export async function setPushStatus(id: number, status: "todo" | "doing" | "done
 }
 
 export async function deletePushRequest(id: number): Promise<PushResult> {
+  return viaNest("QLHN", "deletePushRequest", [id], () => deletePushRequestLocal(id));
+}
+async function deletePushRequestLocal(id: number) {
   await requireActionUser(["admin"]);
   const { error } = await sb.sales().from("push_requests").delete().eq("id", id);
   if (error) return fail(error.message);

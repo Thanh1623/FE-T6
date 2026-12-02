@@ -20,6 +20,11 @@ async function captchaOk(token: string) {
 }
 
 export async function register(form: FormData) {
+  const { viaNestPublic } = await import("@/lib/nest");
+  return viaNestPublic("register", [form], () => registerLocal(form));
+}
+
+async function registerLocal(form: FormData) {
   const email = String(form.get("email") ?? "").trim().toLowerCase();
   const fullName = String(form.get("full_name") ?? "").trim().slice(0, 80);
   const password = String(form.get("password") ?? "");

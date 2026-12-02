@@ -7,6 +7,7 @@ import { requireActionUser } from "@/lib/session";
 import { sb } from "@/lib/supabase/admin";
 import { canAssignHandoff, canWorkHandoff } from "@/lib/handoff";
 import { stageIndex, type Stage } from "@/lib/pipeline-constants";
+import { viaNest } from "@/lib/nest";
 
 type Status = "pending" | "received" | "developing" | "done" | "returned";
 
@@ -141,14 +142,14 @@ async function createVideoRequestImpl(productId: string, teamIds: string[], dead
 // ---------- Hàm gọi từ trình duyệt: trả lỗi thay vì ném (xem lib/action-result — Next giấu nội dung lỗi ném ra từ server action) ----------
 
 export async function moveHandoff(id: string, to: Status, note?: string) {
-  return attempt(() => moveHandoffImpl(id, to, note));
+  return viaNest("SAMPLE_PUSH", "moveHandoff", [id, to, note], () => attempt(() => moveHandoffImpl(id, to, note)));
 }
 export async function cancelHandoff(id: string) {
-  return attempt(() => cancelHandoffImpl(id));
+  return viaNest("SAMPLE_PUSH", "cancelHandoff", [id], () => attempt(() => cancelHandoffImpl(id)));
 }
 export async function assignHandoff(id: string, teamIds: string[], deadline: string | null, note: string) {
-  return attempt(() => assignHandoffImpl(id, teamIds, deadline, note));
+  return viaNest("SAMPLE_PUSH", "assignHandoff", [id, teamIds, deadline, note], () => attempt(() => assignHandoffImpl(id, teamIds, deadline, note)));
 }
 export async function createVideoRequest(productId: string, teamIds: string[], deadline: string | null, note: string) {
-  return attempt(() => createVideoRequestImpl(productId, teamIds, deadline, note));
+  return viaNest("SAMPLE_PUSH", "createVideoRequest", [productId, teamIds, deadline, note], () => attempt(() => createVideoRequestImpl(productId, teamIds, deadline, note)));
 }

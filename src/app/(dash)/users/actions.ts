@@ -8,12 +8,16 @@ import { TAG, bust } from "@/lib/cache-tags";
 import { ROLES, type Role } from "@/lib/roles";
 import { sb, supabaseAdmin } from "@/lib/supabase/admin";
 import { supabaseAuth } from "@/lib/supabase/server";
+import { viaNest } from "@/lib/nest";
 
 const tempPassword = () => randomBytes(9).toString("base64url");
 
 export type UserFormState = { error?: string; created?: { email: string; password: string } };
 
 export async function createUser(_: UserFormState, form: FormData): Promise<UserFormState> {
+  return viaNest("USERS", "createUser", [_, form], () => createUserLocal(_, form));
+}
+async function createUserLocal(_: UserFormState, form: FormData): Promise<UserFormState> {
   await requireActionUser(["admin"]);
   const email = String(form.get("email") ?? "").trim().toLowerCase();
   const fullName = String(form.get("full_name") ?? "").trim();
@@ -43,6 +47,9 @@ export async function createUser(_: UserFormState, form: FormData): Promise<User
 }
 
 export async function updateUser(id: string, patch: { full_name?: string; role?: Role; is_active?: boolean; team_id?: string | null; is_team_lead?: boolean; team2_id?: string | null }) {
+  return viaNest("USERS", "updateUser", [id, patch], () => updateUserLocal(id, patch));
+}
+async function updateUserLocal(id: string, patch: { full_name?: string; role?: Role; is_active?: boolean; team_id?: string | null; is_team_lead?: boolean; team2_id?: string | null }) {
   const me = await requireActionUser(["admin"]);
   if (id === me.id && (patch.is_active === false || (patch.role && patch.role !== "admin"))) {
     throw new Error("Không thể tự khoá hoặc tự bỏ quyền Quản lý của chính mình");
@@ -73,6 +80,9 @@ export async function updateUser(id: string, patch: { full_name?: string; role?:
 
 // Từ chối đăng ký: xoá hẳn tài khoản CHỜ DUYỆT (đang khoá + chưa từng đăng nhập) — không xoá được tài khoản đã dùng
 export async function rejectUser(id: string) {
+  return viaNest("USERS", "rejectUser", [id], () => rejectUserLocal(id));
+}
+async function rejectUserLocal(id: string) {
   await requireActionUser(["admin"]);
   const db = supabaseAdmin();
   let { data: p } = await sb.core().from("profiles").select("is_active, approved_at").eq("id", id).maybeSingle();
@@ -90,13 +100,13 @@ export async function rejectUser(id: string) {
 
 // Trả { ok, data } / { error } (xem lib/action-result) — Next giấu lỗi ném ra từ server action nên nút "Cấp lại mật khẩu" từng im lặng khi lỗi
 export async function resetPassword(id: string) {
-  return attempt(async () => {
+  return viaNest("USERS", "resetPassword", [id], () => attempt(async () => {
     await requireActionUser(["admin"]);
     const password = tempPassword();
     const { error } = await supabaseAdmin().auth.admin.updateUserById(id, { password });
     if (error) throw new Error(error.message);
     return password;
-  });
+  }));
 }
 
 export type PwState = { error?: string; ok?: boolean };
@@ -114,6 +124,9 @@ export async function changeOwnPassword(_: PwState, form: FormData): Promise<PwS
 // ---------- Team (dùng chung cho R&D và phân Page sau này) ----------
 
 export async function saveTeam(id: string | null, name: string, isActive = true) {
+  return viaNest("USERS", "saveTeam", [id, name, isActive], () => saveTeamLocal(id, name, isActive));
+}
+async function saveTeamLocal(id: string | null, name: string, isActive = true) {
   await requireActionUser(["admin"]);
   const n = name.trim();
   if (!n) throw new Error("Thiếu tên team");

@@ -9,6 +9,7 @@ import { evaluateAll } from "@/lib/eval/engine";
 import { SPU_RULES_KEY } from "@/lib/spu-rules";
 import { COMMERCIAL_RULES_KEY } from "@/lib/commercial-eval";
 import { logged } from "@/lib/system-log";
+import { viaNest } from "@/lib/nest";
 
 export type KpiFormState = { error?: string; ok?: boolean; message?: string };
 
@@ -156,20 +157,20 @@ async function saveCommercialRulesRaw(_: KpiFormState, form: FormData): Promise<
 }
 
 export async function saveDefaultKpi(prev: KpiFormState, form: FormData): Promise<KpiFormState> {
-  return logged("settings_kpi", ["admin"], () => saveDefaultKpiRaw(prev, form), (r) => (r.message ? `Đã sửa KPI mặc định · ${r.message}` : "Đã sửa KPI mặc định"));
+  return viaNest("KPI", "saveDefaultKpi", [prev, form], () => logged("settings_kpi", ["admin"], () => saveDefaultKpiRaw(prev, form), (r) => (r.message ? `Đã sửa KPI mặc định · ${r.message}` : "Đã sửa KPI mặc định")));
 }
 export async function saveWindowDays(prev: KpiFormState, form: FormData): Promise<KpiFormState> {
-  return logged("settings_window", ["admin"], () => saveWindowDaysRaw(prev, form), (r) => (r.message ? `Đã sửa cửa sổ test · ${r.message}` : "Đã sửa cửa sổ test"));
+  return viaNest("KPI", "saveWindowDays", [prev, form], () => logged("settings_window", ["admin"], () => saveWindowDaysRaw(prev, form), (r) => (r.message ? `Đã sửa cửa sổ test · ${r.message}` : "Đã sửa cửa sổ test")));
 }
 export async function saveWinRules(prev: KpiFormState, form: FormData): Promise<KpiFormState> {
-  return logged("settings_win", ["admin"], () => saveWinRulesRaw(prev, form), (r) => (r.message ? `Đã sửa quy tắc Win · ${r.message}` : "Đã sửa quy tắc Win"));
+  return viaNest("KPI", "saveWinRules", [prev, form], () => logged("settings_win", ["admin"], () => saveWinRulesRaw(prev, form), (r) => (r.message ? `Đã sửa quy tắc Win · ${r.message}` : "Đã sửa quy tắc Win")));
 }
 export async function saveStockRules(prev: KpiFormState, form: FormData): Promise<KpiFormState> {
-  return logged("settings_stock", ["admin"], () => saveStockRulesRaw(prev, form), (r) => (r.message ? `Đã sửa phân loại bán · ${r.message}` : "Đã sửa phân loại bán"));
+  return viaNest("KPI", "saveStockRules", [prev, form], () => logged("settings_stock", ["admin"], () => saveStockRulesRaw(prev, form), (r) => (r.message ? `Đã sửa phân loại bán · ${r.message}` : "Đã sửa phân loại bán")));
 }
 export async function saveVideoKpi(prev: KpiFormState, form: FormData): Promise<KpiFormState> {
-  return logged("settings_video", ["admin"], () => saveVideoKpiRaw(prev, form), (r) => (r.message ? `Đã sửa KPI video · ${r.message}` : "Đã sửa KPI video"));
+  return viaNest("KPI", "saveVideoKpi", [prev, form], () => logged("settings_video", ["admin"], () => saveVideoKpiRaw(prev, form), (r) => (r.message ? `Đã sửa KPI video · ${r.message}` : "Đã sửa KPI video")));
 }
 export async function saveCommercialRules(prev: KpiFormState, form: FormData): Promise<KpiFormState> {
-  return logged("settings_commercial", ["admin"], () => saveCommercialRulesRaw(prev, form), (r) => (r.message ? `Đã sửa đánh giá thương mại hoá · ${r.message}` : "Đã sửa đánh giá thương mại hoá"));
+  return viaNest("KPI", "saveCommercialRules", [prev, form], () => logged("settings_commercial", ["admin"], () => saveCommercialRulesRaw(prev, form), (r) => (r.message ? `Đã sửa đánh giá thương mại hoá · ${r.message}` : "Đã sửa đánh giá thương mại hoá")));
 }

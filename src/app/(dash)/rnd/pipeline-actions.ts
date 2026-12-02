@@ -14,6 +14,7 @@ import { afterApproved, afterDesignPassed, requestCraftVideo, revalidateRnd } fr
 import { evaluateAll } from "@/lib/eval/engine";
 import { spuOf } from "@/lib/spu-code";
 import { assertCanApprove } from "@/lib/rnd-score";
+import { viaNest } from "@/lib/nest";
 
 // Lệnh ghi DB lỗi thì ném lỗi (không để lỗi âm thầm rồi vẫn ghi nhật ký như đã thành công)
 const ok = (r: { error: { message: string } | null }) => { if (r.error) throw new Error(r.error.message); };
@@ -65,6 +66,9 @@ function readCollection(form: FormData) {
 // ---------- Sưu tầm ----------
 
 export async function createCollection(_: PState, form: FormData): Promise<PState> {
+  return viaNest("PIPELINE", "createCollection", [_, form], () => createCollectionLocal(_, form));
+}
+async function createCollectionLocal(_: PState, form: FormData): Promise<PState> {
   const user = await requireActionUser(["admin", "rnd"]);
   const r = readCollection(form);
   if ("error" in r) return { error: r.error };
@@ -81,6 +85,9 @@ export async function createCollection(_: PState, form: FormData): Promise<PStat
 }
 
 export async function updateCollection(id: string, _: PState, form: FormData): Promise<PState> {
+  return viaNest("PIPELINE", "updateCollection", [id, _, form], () => updateCollectionLocal(id, _, form));
+}
+async function updateCollectionLocal(id: string, _: PState, form: FormData): Promise<PState> {
   const user = await requireActionUser();
   const p = await item(id);
   if (!canWork(user, p)) return { error: "Bạn không có quyền sửa mẫu này" };
@@ -208,33 +215,33 @@ async function linkSkuImpl(id: string, rawCode: string) {
 // ---------- Hàm gọi từ trình duyệt: trả lỗi thay vì ném (xem lib/action-result) ----------
 
 export async function submitForApproval(id: string) {
-  return attempt(() => submitForApprovalImpl(id));
+  return viaNest("PIPELINE", "submitForApproval", [id], () => attempt(() => submitForApprovalImpl(id)));
 }
 
 export async function decideApproval(id: string, approve: boolean, note: string) {
-  return attempt(() => decideApprovalImpl(id, approve, note));
+  return viaNest("PIPELINE", "decideApproval", [id, approve, note], () => attempt(() => decideApprovalImpl(id, approve, note)));
 }
 
 export async function killItem(id: string, reason: string) {
-  return attempt(() => killItemImpl(id, reason));
+  return viaNest("PIPELINE", "killItem", [id, reason], () => attempt(() => killItemImpl(id, reason)));
 }
 
 export async function restoreItem(id: string) {
-  return attempt(() => restoreItemImpl(id));
+  return viaNest("PIPELINE", "restoreItem", [id], () => attempt(() => restoreItemImpl(id)));
 }
 
 export async function startProduction(id: string) {
-  return attempt(() => startProductionImpl(id));
+  return viaNest("PIPELINE", "startProduction", [id], () => attempt(() => startProductionImpl(id)));
 }
 
 export async function requestCraft(id: string) {
-  return attempt(() => requestCraftVideoImpl(id));
+  return viaNest("PIPELINE", "requestCraft", [id], () => attempt(() => requestCraftVideoImpl(id)));
 }
 
 export async function skipTo(id: string, to: Stage, note: string) {
-  return attempt(() => skipToImpl(id, to, note));
+  return viaNest("PIPELINE", "skipTo", [id, to, note], () => attempt(() => skipToImpl(id, to, note)));
 }
 
 export async function linkSku(id: string, rawCode: string) {
-  return attempt(() => linkSkuImpl(id, rawCode));
+  return viaNest("PIPELINE", "linkSku", [id, rawCode], () => attempt(() => linkSkuImpl(id, rawCode)));
 }

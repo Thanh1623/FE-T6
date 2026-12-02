@@ -1,5 +1,7 @@
 /** Worker/Nest bundle — predicates thật từ user; profileNames đọc DB. Không cookie. */
 
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { sb } from "../../../src/lib/supabase/admin";
 import { normalizeRole, ROLE_LABELS, roleLabel, type Role } from "../../../src/lib/roles";
 
@@ -16,12 +18,18 @@ export type CurrentUser = {
   team2_id: string | null;
 };
 
+/** Nest mutation runner sets this so bundled `requireActionUser` matches Next. */
+export const mutUserAls = new AsyncLocalStorage<CurrentUser>();
+
 export async function getCurrentUser(): Promise<CurrentUser | null> {
-  return null;
+  return mutUserAls.getStore() ?? null;
 }
 
-export async function requireActionUser(_roles?: Role[]): Promise<CurrentUser> {
-  throw new Error("requireActionUser không khả dụng trên worker");
+export async function requireActionUser(roles?: Role[]): Promise<CurrentUser> {
+  const user = mutUserAls.getStore();
+  if (!user) throw new Error("Chưa đăng nhập");
+  if (roles && !roles.includes(user.role)) throw new Error("Bạn không có quyền thực hiện thao tác này");
+  return user;
 }
 
 export const canSeeProfit = (u: CurrentUser) => u.role === "admin";

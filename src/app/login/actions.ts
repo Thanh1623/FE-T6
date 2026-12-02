@@ -17,6 +17,23 @@ export async function login(form: FormData) {
   if (error && ((error.status ?? 0) >= 500 || error.code === "request_timeout" || error.code === "unexpected_failure" || /timeout|deadline|fetch failed|network/i.test(error.message))) redirect("/login?error=busy");
   if (error || !data.user) redirect("/login?error=1");
 
+  const { nestGet, nestMeEnabled } = await import("@/lib/nest");
+  if (nestMeEnabled()) {
+    const token = data.session?.access_token;
+    if (!token) { await auth.auth.signOut(); redirect("/login?error=1"); }
+    try {
+      const gate = await nestGet<{ status: "ok" | "pending" | "locked" }>("/me/gate", token);
+      if (gate.status !== "ok") {
+        await auth.auth.signOut();
+        redirect(gate.status === "pending" ? "/login?error=pending" : "/login?error=locked");
+      }
+    } catch {
+      await auth.auth.signOut();
+      redirect("/login?error=locked");
+    }
+    redirect("/");
+  }
+
   // Tài khoản bị khoá hoặc chưa có hồ sơ vai trò → không cho vào
   // approved_at (migration 037): có → đã từng được duyệt (nay bị khoá) · null → vẫn đang chờ Quản lý duyệt. Chưa chạy migration → chỉ biết "chưa vào được"
   const first = await sb.core().from("profiles").select("is_active, approved_at").eq("id", data.user.id).maybeSingle();
