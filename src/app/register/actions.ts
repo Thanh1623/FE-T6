@@ -2,6 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { TAG, bust } from "@/lib/cache-tags";
+import { formStr } from "@/lib/form-str";
 import { sb, supabaseAdmin } from "@/lib/supabase/admin";
 
 // Tự đăng ký: tạo tài khoản ở trạng thái CHỜ DUYỆT (is_active=false, vai trò thấp nhất). Người đăng ký chọn team của mình;
@@ -25,17 +26,17 @@ export async function register(form: FormData) {
 }
 
 async function registerLocal(form: FormData) {
-  const email = String(form.get("email") ?? "").trim().toLowerCase();
-  const fullName = String(form.get("full_name") ?? "").trim().slice(0, 80);
-  const password = String(form.get("password") ?? "");
+  const email = formStr(form, "email").trim().toLowerCase();
+  const fullName = formStr(form, "full_name").trim().slice(0, 80);
+  const password = formStr(form, "password");
   if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 120) redirect("/register?error=email");
   if (!fullName) redirect("/register?error=name");
-  const teamId = String(form.get("team_id") ?? "");
+  const teamId = formStr(form, "team_id");
   const { data: team } = /^[0-9a-f-]{36}$/i.test(teamId) ? await sb.core().from("teams").select("id").eq("id", teamId).eq("is_active", true).maybeSingle() : { data: null };
   if (!team) redirect("/register?error=team");   // chỉ nhận team đang hoạt động (không tin giá trị gửi lên)
   if (password.length < 8) redirect("/register?error=password");
-  if (password !== String(form.get("confirm") ?? "")) redirect("/register?error=confirm");
-  if (!(await captchaOk(String(form.get("cf-turnstile-response") ?? "")))) redirect("/register?error=captcha");
+  if (password !== formStr(form, "confirm")) redirect("/register?error=confirm");
+  if (!(await captchaOk(formStr(form, "cf-turnstile-response")))) redirect("/register?error=captcha");
 
   const db = supabaseAdmin();
   const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: fullName } });

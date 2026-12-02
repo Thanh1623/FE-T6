@@ -1,15 +1,15 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { formStr } from "@/lib/form-str";
 import { supabaseAuth } from "@/lib/supabase/server";
 import { sb } from "@/lib/supabase/admin";
 
 export async function login(form: FormData) {
-  const email = String(form.get("email") ?? "").trim().toLowerCase();
-  const password = String(form.get("password") ?? "");
+  const email = formStr(form, "email").trim().toLowerCase();
+  const password = formStr(form, "password");
   const auth = await supabaseAuth();
-  // Mã CAPTCHA do TurnstileField (hidden input). Next server action hay nuốt textarea widget inject.
-  const captchaToken = String(form.get("cf-turnstile-response") ?? "") || undefined;
+  const captchaToken = formStr(form, "cf-turnstile-response") || undefined;
   if (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && !captchaToken) redirect("/login?error=captcha");
   const { data, error } = await auth.auth.signInWithPassword({ email, password, options: { captchaToken } });
   if (error?.message.toLowerCase().includes("captcha")) redirect("/login?error=captcha");
