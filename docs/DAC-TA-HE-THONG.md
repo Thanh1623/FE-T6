@@ -1,6 +1,6 @@
 # Đặc tả hệ thống — fb-traffic
 
-> Tài liệu bàn giao cho dev/vận hành tiếp quản. Lập 23/10/2026 từ code + migration (không dựa tài liệu cũ). Schema DB chi tiết: [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md). Đặc tả dữ liệu Sapo/tồn kho cho trang SPU: [HANDOFF-dac-ta-du-lieu-sapo.md](HANDOFF-dac-ta-du-lieu-sapo.md).
+> Tài liệu bàn giao cho dev/vận hành tiếp quản. Lập 23/10/2026 từ code + migration (không dựa tài liệu cũ). Schema DB chi tiết: [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md). Đặc tả dữ liệu Sapo/tồn kho cho trang SPU: [HANDOFF-dac-ta-du-lieu-sapo.md](HANDOFF-dac-ta-du-lieu-sapo.md). Cutover Next thin: [CUTOVER.md](CUTOVER.md). ADR: [ADR-NEST-THIN.md](ADR-NEST-THIN.md).
 > Nhãn: `UNKNOWN` = không xác định được từ code · `NOT VERIFIED` = chưa kiểm trên hệ thống thật.
 
 ## 1. Mục đích
@@ -20,9 +20,9 @@ Công cụ nội bộ cho shop trang sức (mã mẫu dạng `D0008`, `N0123`):
 | Lịch đồng bộ chính | GitHub Actions `.github/workflows/sync.yml` — `7 11,23 * * *` (06:07 và 18:07 VN) gọi Nest `WORKER_URL/api/cron/sync` với `Bearer CRON_SECRET`; có nút chạy tay `full`. Next cache: `POST /api/internal/revalidate` |
 | Thư viện | recharts (biểu đồ), xlsx (import tồn kho), cloudinary (ảnh), Cloudflare Turnstile (chống bot đăng ký/đăng nhập) |
 | Proxy | `src/proxy.ts`: làm mới phiên + chuyển `/login` nếu chưa đăng nhập (trừ `/login`, `/register`, `/privacy`, `/terms`, `/api/cron`, `/api/setup`) |
-| Cache | `unstable_cache` + tag (`src/lib/cache-tags.ts`, `bust()`); hồ sơ user cache 60s |
+| Cache | Thin (`USE_NEST_ALL=1`): RSC `fetch` Nest `cache: "no-store"`. `unstable_cache` trong `src/lib` chỉ rollback. Nest `bust` → `POST /api/internal/revalidate` |
 
-Mô hình **Phase 9 (Next thin):** RSC + server action là vỏ; đọc/ghi DB qua Nest REST (`nestOrLocal` / `viaNest`). Phân quyền: Next `requireUser` → `GET /api/me`; Nest Guard + `ACTION_ROLES`. Không SPA.
+Mô hình **Phase 9–10 (Next thin):** RSC + server action là vỏ; đọc/ghi DB qua Nest REST (`nestOrLocal` / `viaNest`). Phân quyền: Next `requireUser` → `GET /api/me`; Nest Guard + `ACTION_ROLES`. Không SPA. Giám sát: Nest `/api/health` + `/api/health/ready`, log HTTP/cron, `core.sync_runs`.
 
 ```
 Meta Graph / TikTok API ──► Nest (@ncptsp/core sync) ──► DB app (social.*)
@@ -119,15 +119,15 @@ Mọi secret nằm trong `.env.local` / biến môi trường Vercel, Nest & Git
 | `/api/tiktok/connect`, `/callback` | GET | phiên đăng nhập (admin/…) `NOT VERIFIED` | OAuth TikTok |
 | `/api/rnd/workspace` | GET | phiên | dữ liệu bảng R&D theo vai trò (`?keys=`) |
 | `/api/rnd/source` | GET | admin/rnd/media | ghi nhận "lấy source" rồi chuyển hướng tới `source_url` (chỉ http/https) |
-Còn lại là server actions (`src/app/**/actions.ts`, `*-actions.ts`).
+Còn lại là server actions (`src/app/**/actions.ts`, `*-actions.ts`) — thin: `viaNest` → Nest `POST /api/mut/:module/:op`. Nest liveness/readiness: `GET /api/health`, `GET /api/health/ready` (port 3001).
 
 ## 7. Triển khai & vận hành
 
-1. **Biến môi trường:** xem mục 5 (đủ 17 biến, mẫu ở `.env.local`).
+1. **Biến môi trường:** mẫu Next `.env.example`; Nest `BE_T6/.env.example`. Cutover: [CUTOVER.md](CUTOVER.md).
 2. **DB:** chạy tay `supabase/migrations/011 → 039` theo thứ tự trong Supabase SQL Editor; sau đó `notify pgrst, 'reload schema'` (đã có cuối mỗi file). Project Qlydonhang chạy `supabase/qlydonhang/001–007`.
 3. **Admin đầu tiên:** `npm run create-admin` (`scripts/create-admin.mjs`, đọc `.env.local`).
 4. **Kiểm tra token Meta:** `npm run fb:check`. **Test luật:** `npm test` (`scripts/test-rules.mts`). Dữ liệu mẫu: `scripts/seed-*.mjs`.
-5. **Deploy:** Vercel (Next) + Nest worker. GitHub Secrets: `WORKER_URL` (Nest), `CRON_SECRET`. Nest env: `APP_URL` (Next) cho webhook revalidate. Vercel: `CRON_ON_WORKER=1` sau cutover.
+5. **Deploy:** Vercel (Next) + Nest worker. GitHub Secrets: `WORKER_URL` (Nest), `CRON_SECRET`. Nest env: `APP_URL` (Next) cho webhook revalidate. Vercel: `CRON_ON_WORKER=1` + `USE_NEST_ALL=1` rồi xóa service-role khỏi Next. Checklist: [CUTOVER.md](CUTOVER.md).
 6. **Thêm Page mới:** gọi `/api/setup` hoặc dùng `/connections`, `/team`; kênh TikTok qua nút kết nối.
 
 ## 8. Rủi ro, điểm nghi vấn, việc cần xác minh
@@ -138,7 +138,7 @@ Còn lại là server actions (`src/app/**/actions.ts`, `*-actions.ts`).
 4. Quyền chi tiết của các trang bảng `/rnd/*` phụ thuộc `wsKeysFor(role)` và lib — chưa liệt kê từng ô; đối chiếu trực tiếp trước khi cấp quyền mới. Mọi action ghi đều phải gọi `requireActionUser` (UI ẩn nút **không** đủ bảo vệ).
 5. **Không có policy RLS** — an toàn nhờ chỉ dùng `service_role` ở server; **tuyệt đối không** để lộ `SUPABASE_SECRET_KEY` ra client. `NOT VERIFIED`: chưa kiểm bảo mật tổng thể.
 6. Schema DB thật chưa được đối chiếu (project app không truy cập được lúc lập tài liệu); `post_links` còn dùng hay không: `NEEDS VERIFICATION`.
-7. Không có test tự động ngoài `scripts/test-rules.mts` (luật KPI/tag).
+7. Test: `scripts/test-rules.mts` (KPI/tag), `test-nest-thin.mts`, parity `pnpm run phase7:parity` / `phase8:parity` (khi tắt ALL). Nest: `pnpm test` / `pnpm test:e2e`.
 8. Lịch sử git chỉ có 50 commit; CHANGELOG chưa lập (`CHANGELOG HISTORY NOT FULLY AVAILABLE`). Có nhiều thay đổi chưa commit lúc lập tài liệu (thương mại hoá, test-costs, InfoEdit…).
 
 ## 9. Bản đồ mã nguồn

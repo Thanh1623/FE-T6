@@ -157,6 +157,8 @@ Lý do chốt: mục tiêu là **kiến trúc dài hạn + dễ bàn giao**, kh�
 
 **Phase 9 (2026-12-02):** API đã xong Phase 6–8. Chốt **Next thin** (phương án B còn lại): Next = cookie shell + RSC `nestOrLocal` / `viaNest`. **Không** viết Vite SPA 32 trang. SPA (C) vẫn là đích tuỳ chọn sau, không nằm trong Phase 9.
 
+**Phase 10 (2026-12-02):** Dọn vận hành — [CUTOVER.md](CUTOVER.md), [ADR-NEST-THIN.md](ADR-NEST-THIN.md), `.env.example`, Nest `GET /api/health/ready` + log HTTP/cron. **Không** xóa `unstable_cache` trong `src/lib` (rollback + bundle). Hot path ALL=1 không dùng Data Cache Next.
+
 ### 12.1 Gói bàn giao (phải có khi nghiệm thu mỗi pha)
 
 | # | Hạng mục | Nội dung tối thiểu |

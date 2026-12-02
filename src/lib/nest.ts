@@ -96,7 +96,7 @@ export async function nestGet<T>(path: string, token?: string): Promise<T> {
   if (!base) throw new Error("Thiếu NEST_API_URL");
   const res = await fetch(`${base}/api${path}`, {
     headers: { Authorization: `Bearer ${token ?? await nestToken()}` },
-    cache: "no-store",
+    cache: "no-store", // Phase 10: thin RSC — no Next Data Cache for Nest payloads
   });
   if (res.status === 404) {
     const { notFound } = await import("next/navigation");

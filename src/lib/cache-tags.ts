@@ -3,6 +3,8 @@ import { revalidateTag } from "next/cache";
 
 // Nhãn cache dữ liệu ít đổi (dùng chung mọi người dùng, mọi máy chủ Vercel — unstable_cache).
 // Đọc: bọc hàm bằng unstable_cache(..., { tags: [TAG.x] }). Ghi: gọi bust(TAG.x) ngay sau khi sửa.
+// Phase 10: USE_NEST_ALL=1 thì RSC không gọi các hàm này (nestGet cache: "no-store").
+// Giữ TAG + webhook POST /api/internal/revalidate cho rollback khi tắt ALL. Không xóa src/lib.
 export const TAG = {
   sync: "sync",               // core.sync_runs (giờ cập nhật, lỗi đồng bộ trên sidebar)
   channels: "channels",       // social.channels (danh sách kênh, Page ↔ team)
