@@ -4,8 +4,6 @@ import { redirect } from "next/navigation";
 import { supabaseAuth } from "@/lib/supabase/server";
 import { sb } from "@/lib/supabase/admin";
 
-export const maxDuration = 30;
-
 export async function login(form: FormData) {
   const email = String(form.get("email") ?? "").trim().toLowerCase();
   const password = String(form.get("password") ?? "");
