@@ -8,8 +8,9 @@ export async function login(form: FormData) {
   const email = String(form.get("email") ?? "").trim().toLowerCase();
   const password = String(form.get("password") ?? "");
   const auth = await supabaseAuth();
-  // Mã CAPTCHA do widget Turnstile gắn vào form (không có widget → không gửi)
+  // Mã CAPTCHA do TurnstileField (hidden input). Next server action hay nuốt textarea widget inject.
   const captchaToken = String(form.get("cf-turnstile-response") ?? "") || undefined;
+  if (process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY && !captchaToken) redirect("/login?error=captcha");
   const { data, error } = await auth.auth.signInWithPassword({ email, password, options: { captchaToken } });
   if (error?.message.toLowerCase().includes("captcha")) redirect("/login?error=captcha");
   if (error?.status === 429 || error?.code === "over_request_rate_limit") redirect("/login?error=limit");

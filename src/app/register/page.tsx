@@ -1,7 +1,7 @@
 import Link from "next/link";
-import Script from "next/script";
 import PasswordInput from "@/components/PasswordInput";
 import SubmitButton from "@/components/SubmitButton";
+import TurnstileField from "@/components/TurnstileField";
 import { localRegisterTeams } from "@/lib/register-page";
 import { nestOrLocalPublic, nestRegisterEnabled } from "@/lib/nest";
 import { register } from "./actions";
@@ -32,12 +32,7 @@ export default async function RegisterPage({ searchParams }: PageProps<"/registe
         <input type="email" name="email" required placeholder="Email" autoComplete="email" className={input} />
         <PasswordInput name="password" required minLength={8} placeholder="Mật khẩu (tối thiểu 8 ký tự)" autoComplete="new-password" className={input} />
         <PasswordInput name="confirm" required minLength={8} placeholder="Nhập lại mật khẩu" autoComplete="new-password" className={input} />
-        {SITE_KEY && (
-          <>
-            <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js" strategy="afterInteractive" />
-            <div className="cf-turnstile mt-3" data-sitekey={SITE_KEY} data-theme="auto" data-language="vi" />
-          </>
-        )}
+        {SITE_KEY && <TurnstileField siteKey={SITE_KEY} />}
         {error && <p className="mt-2 text-sm text-bad">{ERRORS[error] ?? ERRORS.fail}</p>}
         <SubmitButton className="mt-4 w-full rounded-lg bg-accent px-3 py-2 font-medium text-white hover:opacity-90">Đăng ký</SubmitButton>
         <p className="mt-3 text-center text-sm text-ink-2">Đã có tài khoản? <Link href="/login" className="text-accent hover:underline">Đăng nhập</Link></p>
