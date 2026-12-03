@@ -323,13 +323,31 @@ function nestErrorMessage(status, body) {
   }
   return body || `Nest ${status}`;
 }
+function nestTransportRetry(e) {
+  const msg = e instanceof Error ? e.message : String(e);
+  const cause = e && typeof e === "object" && "cause" in e ? e.cause : void 0;
+  return msg === "fetch failed" || cause?.code === "UND_ERR_SOCKET" || /ECONNREFUSED|ECONNRESET|other side closed|socket hang up/i.test(cause?.message ?? msg);
+}
+async function nestFetch(url, init) {
+  let last;
+  for (let i = 0; i < 3; i++) {
+    try {
+      return await fetch(url, { cache: "no-store", ...init });
+    } catch (e) {
+      last = e;
+      if (!nestTransportRetry(e) || i === 2) break;
+      await new Promise((r) => setTimeout(r, 500 * (i + 1)));
+    }
+  }
+  throw new Error(
+    last instanceof Error && nestTransportRetry(last) ? "Kh\xF4ng k\u1EBFt n\u1ED1i \u0111\u01B0\u1EE3c Nest API (localhost:3001). Ch\u1EA1y `pnpm start:dev` trong BE_T6." : last instanceof Error ? last.message : "L\u1ED7i g\u1ECDi Nest API"
+  );
+}
 async function nestGet(path, token) {
   const base = nestApiUrl();
   if (!base) throw new Error("Thi\u1EBFu NEST_API_URL");
-  const res = await fetch(`${base}/api${path}`, {
-    headers: { Authorization: `Bearer ${token ?? await nestToken()}` },
-    cache: "no-store"
-    // Phase 10: thin RSC — no Next Data Cache for Nest payloads
+  const res = await nestFetch(`${base}/api${path}`, {
+    headers: { Authorization: `Bearer ${token ?? await nestToken()}` }
   });
   if (res.status === 404) {
     const { notFound } = await Promise.resolve().then(() => (init_next_navigation(), next_navigation_exports));
@@ -344,14 +362,13 @@ async function nestGet(path, token) {
 async function nestPost(path, body, token) {
   const base = nestApiUrl();
   if (!base) throw new Error("Thi\u1EBFu NEST_API_URL");
-  const res = await fetch(`${base}/api${path}`, {
+  const res = await nestFetch(`${base}/api${path}`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token ?? await nestToken()}`,
       "content-type": "application/json"
     },
-    body: JSON.stringify(body),
-    cache: "no-store"
+    body: JSON.stringify(body)
   });
   if (!res.ok) {
     const text2 = await res.text().catch(() => "");
@@ -362,7 +379,7 @@ async function nestPost(path, body, token) {
 async function nestPublicGet(path) {
   const base = nestApiUrl();
   if (!base) throw new Error("Thi\u1EBFu NEST_API_URL");
-  const res = await fetch(`${base}/api${path}`, { cache: "no-store" });
+  const res = await nestFetch(`${base}/api${path}`);
   if (!res.ok) {
     const text2 = await res.text().catch(() => "");
     throw new Error(nestErrorMessage(res.status, text2));
@@ -372,11 +389,10 @@ async function nestPublicGet(path) {
 async function nestPublicPost(path, body) {
   const base = nestApiUrl();
   if (!base) throw new Error("Thi\u1EBFu NEST_API_URL");
-  const res = await fetch(`${base}/api${path}`, {
+  const res = await nestFetch(`${base}/api${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
-    cache: "no-store"
+    body: JSON.stringify(body)
   });
   if (!res.ok) {
     const text2 = await res.text().catch(() => "");
@@ -2725,7 +2741,7 @@ function scheduleSpuSummaryRefresh() {
   try {
     after(run);
   } catch {
-    void run();
+    void run().catch((e) => console.error("l\xE0m m\u1EDBi b\u1EA3ng t\u1ED5ng h\u1EE3p SPU l\u1ED7i:", e));
   }
 }
 var CHUNK, MIGRATION_MSG, isMissing, running2, again;

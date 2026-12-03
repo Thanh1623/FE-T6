@@ -1,6 +1,6 @@
 import "server-only";
 import { unstable_cache } from "next/cache";
-import { heavyQuery } from "@/lib/db-gate";
+import { heavyRpc } from "@/lib/db-gate";
 import { fetchAll, sb, supabaseOrders } from "@/lib/supabase/admin";
 import { TAG } from "@/lib/cache-tags";
 import { addDays, daysBetween, todayVN } from "@/lib/data";
@@ -51,10 +51,10 @@ export type MediaStats = {
 export class MigrationMissing extends Error {}
 
 async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
-  const { data, error } = await heavyQuery(async () => sb.sales().rpc(fn, args));   // xếp hàng ≤ 3 hàm nặng cùng lúc (xem lib/db-gate)
+  const { data, error } = await heavyRpc(async () => sb.sales().rpc(fn, args));   // xếp hàng ≤ 3 + thử lại khi 57014
   if (error) {
     if ((error as { code?: string }).code === "PGRST202" || /could not find the function/i.test(error.message)) throw new MigrationMissing("Chưa chạy đủ migration 067 đến 072 (hàm sales.tr_*).");
-    throw error;
+    throw new Error(error.message || `RPC ${fn} failed`);
   }
   return data as T;
 }

@@ -91,12 +91,37 @@ function nestErrorMessage(status: number, body: string): string {
   return body || `Nest ${status}`;
 }
 
+function nestTransportRetry(e: unknown): boolean {
+  const msg = e instanceof Error ? e.message : String(e);
+  const cause = e && typeof e === "object" && "cause" in e ? (e as { cause?: { code?: string; message?: string } }).cause : undefined;
+  return msg === "fetch failed"
+    || cause?.code === "UND_ERR_SOCKET"
+    || /ECONNREFUSED|ECONNRESET|other side closed|socket hang up/i.test(cause?.message ?? msg);
+}
+
+async function nestFetch(url: string, init?: RequestInit): Promise<Response> {
+  let last: unknown;
+  for (let i = 0; i < 3; i++) {
+    try {
+      return await fetch(url, { cache: "no-store", ...init });
+    } catch (e) {
+      last = e;
+      if (!nestTransportRetry(e) || i === 2) break;
+      await new Promise((r) => setTimeout(r, 500 * (i + 1)));
+    }
+  }
+  throw new Error(
+    last instanceof Error && nestTransportRetry(last)
+      ? "Không kết nối được Nest API (localhost:3001). Chạy `pnpm start:dev` trong BE_T6."
+      : last instanceof Error ? last.message : "Lỗi gọi Nest API",
+  );
+}
+
 export async function nestGet<T>(path: string, token?: string): Promise<T> {
   const base = nestApiUrl();
   if (!base) throw new Error("Thiếu NEST_API_URL");
-  const res = await fetch(`${base}/api${path}`, {
+  const res = await nestFetch(`${base}/api${path}`, {
     headers: { Authorization: `Bearer ${token ?? await nestToken()}` },
-    cache: "no-store", // Phase 10: thin RSC — no Next Data Cache for Nest payloads
   });
   if (res.status === 404) {
     const { notFound } = await import("next/navigation");
@@ -112,14 +137,13 @@ export async function nestGet<T>(path: string, token?: string): Promise<T> {
 export async function nestPost<T>(path: string, body: unknown, token?: string): Promise<T> {
   const base = nestApiUrl();
   if (!base) throw new Error("Thiếu NEST_API_URL");
-  const res = await fetch(`${base}/api${path}`, {
+  const res = await nestFetch(`${base}/api${path}`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token ?? await nestToken()}`,
       "content-type": "application/json",
     },
     body: JSON.stringify(body),
-    cache: "no-store",
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -131,7 +155,7 @@ export async function nestPost<T>(path: string, body: unknown, token?: string): 
 export async function nestPublicGet<T>(path: string): Promise<T> {
   const base = nestApiUrl();
   if (!base) throw new Error("Thiếu NEST_API_URL");
-  const res = await fetch(`${base}/api${path}`, { cache: "no-store" });
+  const res = await nestFetch(`${base}/api${path}`);
   if (!res.ok) {
     const text = await res.text().catch(() => "");
     throw new Error(nestErrorMessage(res.status, text));
@@ -142,11 +166,10 @@ export async function nestPublicGet<T>(path: string): Promise<T> {
 export async function nestPublicPost<T>(path: string, body: unknown): Promise<T> {
   const base = nestApiUrl();
   if (!base) throw new Error("Thiếu NEST_API_URL");
-  const res = await fetch(`${base}/api${path}`, {
+  const res = await nestFetch(`${base}/api${path}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
-    cache: "no-store",
   });
   if (!res.ok) {
     const text = await res.text().catch(() => "");

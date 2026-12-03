@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, Suspense } from "react";
 import { redirect } from "next/navigation";
 import "./qlhn.css";
 import { requireUser } from "@/lib/session";
@@ -17,12 +17,13 @@ import CostCard, { type CostSide } from "./CostCard";
 import AgeCard from "./AgeCard";
 import PushBoard from "./PushBoard";
 import { DailyChart } from "./Charts";
-import { OrderListTable, SpuStatTable, WinTable, type SpuClass, type SpuStatRow } from "./Lists";
+import { SpuStatTable, WinTable, type SpuClass, type SpuStatRow } from "./Lists";
 import { Delta, Hb, Pill, Spark, SpuCell, dm, nf, pct } from "./Parts";
 import { localQlhnPage } from "@/lib/qlhn-page";
 import {
   asQuery, nestOrLocal, nestQueryPath, nestQlhnEnabled, pageParity,
 } from "@/lib/nest";
+import LinesPanel from "./LinesPanel";
 
 // QLHN — báo cáo theo team (CHỈ Quản lý). Thứ tự dashboard theo việc của người quản lý hàng hóa:
 //   kết quả bán hàng (theo bộ lọc ngày) → việc cần xử lý hôm nay → sức khỏe hàng và Media → bán chạy và hàng về → trạng thái đơn, cơ cấu, giá vốn.
@@ -83,7 +84,7 @@ export default async function QlhnPage({ searchParams }: PageProps<"/qlhn">) {
 
   const {
     isAdmin, excl, filters: f, teams, team, days, prev, today,
-    orders: o, prevOrders: po, current: cur, mix, spu, test, extra, media, top, lines, spuRows,
+    orders: o, prevOrders: po, current: cur, mix, spu, test, extra, media, top, spuRows,
     rules, company, cost, rev, prevMix, prevRev, qldh, pushData, pushReqs, teamWin,
   } = data;
   const exclHref = (() => {
@@ -347,11 +348,9 @@ export default async function QlhnPage({ searchParams }: PageProps<"/qlhn">) {
         {jumps.filter(([id]) => id !== "cost" || cost).map(([id, l]) => <GoLink key={id} to={id}>{l}</GoLink>)}
       </div>
 
-      <section className="card" id="d-lines">
-        <div className="card-h"><h2>DS đơn hàng</h2><span className="hint">{nf(lines.length)} dòng · {nf(o.qty)} sản phẩm · đơn đặt {lbl}</span></div>
-        <OrderListTable rows={lines} />
-        <div className="hint">Mỗi dòng là một SKU trong đơn, không tính đơn hủy. Số ngày xử lý = từ ngày đặt đến ngày giao; dòng chưa giao ghi số ngày đã chờ đến hôm nay. “Còn hàng, chưa giao”: kho đủ SKU này, hàng cấp cho đơn cũ trước. “Thiếu hàng”: kho không đủ. “Đang chế tác”: còn mã trung gian, chưa ra SPU thật.</div>
-      </section>
+      <Suspense fallback={<section className="card" id="d-lines"><div className="card-h"><h2>DS đơn hàng</h2><span className="hint">Đang tải…</span></div></section>}>
+        <LinesPanel user={user} qsp={qsp} qtyHint={`${nf(o.qty)} sản phẩm · đơn đặt ${lbl}`} />
+      </Suspense>
 
       <section className="card" id="d-spu">
         <div className="card-h"><h2>Thống kê SPU team bán trong tháng</h2><span className="hint">{spuStat.length} SPU · {lbl}</span></div>

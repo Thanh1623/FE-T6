@@ -195,5 +195,5 @@ export function scheduleSpuSummaryRefresh() {
       } while (again);
     } finally { running = false; }
   };
-  try { after(run); } catch { void run(); }   // ngoài ngữ cảnh yêu cầu (script, một số đường đồng bộ) thì chạy thẳng
+  try { after(run); } catch { void run().catch((e) => console.error("làm mới bảng tổng hợp SPU lỗi:", e)); }   // ngoài Next/Nest request: không để promise treo
 }

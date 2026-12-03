@@ -20,6 +20,7 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // packages/ncptsp-core/entries/qlhn.handlers.ts
 var qlhn_handlers_exports = {};
 __export(qlhn_handlers_exports, {
+  localQlhnLines: () => localQlhnLines,
   localQlhnPage: () => localQlhnPage
 });
 module.exports = __toCommonJS(qlhn_handlers_exports);
@@ -563,6 +564,15 @@ async function loadSpuRules() {
 var MAX = 3;
 var running = 0;
 var waiting = [];
+var isTimeout2 = (e) => !!e && (e.code === "57014" || /statement timeout|canceling statement/i.test(e.message ?? ""));
+async function heavyRpc(fn, retries = 1, waitMs = 1500) {
+  let res = await heavyQuery(async () => await fn());
+  for (let a = 0; a < retries && isTimeout2(res.error); a++) {
+    await new Promise((r) => setTimeout(r, waitMs * (a + 1)));
+    res = await heavyQuery(async () => await fn());
+  }
+  return res;
+}
 async function heavyQuery(fn) {
   if (running >= MAX) await new Promise((go) => waiting.push(go));
   else running++;
@@ -579,10 +589,10 @@ async function heavyQuery(fn) {
 var MigrationMissing = class extends Error {
 };
 async function rpc(fn, args) {
-  const { data, error } = await heavyQuery(async () => sb.sales().rpc(fn, args));
+  const { data, error } = await heavyRpc(async () => sb.sales().rpc(fn, args));
   if (error) {
     if (error.code === "PGRST202" || /could not find the function/i.test(error.message)) throw new MigrationMissing("Ch\u01B0a ch\u1EA1y \u0111\u1EE7 migration 067 \u0111\u1EBFn 072 (h\xE0m sales.tr_*).");
-    throw error;
+    throw new Error(error.message || `RPC ${fn} failed`);
   }
   return data;
 }
@@ -844,6 +854,18 @@ function isStmtTimeout(e) {
   const m = e && typeof e === "object" && "message" in e ? String(e.message) : String(e);
   return /57014|statement timeout|canceling statement/i.test(m);
 }
+async function resolveTeam(user, sp) {
+  const isAdmin = user.role === "admin";
+  const f = parseFilters(typeof sp.range === "string" && sp.range ? sp : { ...sp, range: "this_month" });
+  const teams = (await getTeams(true)).filter((t) => isAdmin || t.id === user.team_id);
+  const team = teams.find((t) => t.id === f.teams[0]) ?? teams.find((t) => t.name === "H\u1ED3ng Ng\u1ECDc") ?? teams[0];
+  return { isAdmin, f, teams, team };
+}
+async function localQlhnLines(user, sp) {
+  const { team, f } = await resolveTeam(user, sp);
+  if (!team) return [];
+  return loadOrderList(team.name, f.from, f.to);
+}
 async function localQlhnPage(user, sp) {
   try {
     return await localQlhnPageOnce(user, sp);
@@ -853,10 +875,7 @@ async function localQlhnPage(user, sp) {
   }
 }
 async function localQlhnPageOnce(user, sp) {
-  const isAdmin = user.role === "admin";
-  const f = parseFilters(typeof sp.range === "string" && sp.range ? sp : { ...sp, range: "this_month" });
-  const teams = (await getTeams(true)).filter((t) => isAdmin || t.id === user.team_id);
-  const team = teams.find((t) => t.id === f.teams[0]) ?? teams.find((t) => t.name === "H\u1ED3ng Ng\u1ECDc") ?? teams[0];
+  const { isAdmin, f, teams, team } = await resolveTeam(user, sp);
   if (!team) return { empty: true };
   const showCost = canSeeProfit(user), excl = one2(sp, "loai") === "1";
   const days = daysBetween(f.from, f.to);
@@ -865,7 +884,11 @@ async function localQlhnPageOnce(user, sp) {
   const qldhP = Promise.all([loadTeamOrders(team.name), loadPo()]).then(([orders, po]) => ({ orders, cov: po.cov, lines: po.lines })).catch(() => null);
   try {
     const rulesP = loadSpuRules();
-    const [orders, prevOrders, current, mix, spu, test, extra, media, top, lines, spuRows, rules, company, cost, rev, prevMix, prevRev] = await Promise.all([
+    const mediaP = loadMedia(team.name, f.from, f.to);
+    const teamWinP = mediaP.then((m) => loadTeamWin(team.name, team.id, m.win_list.map((r) => r[0]), f.from, f.to).catch(() => null));
+    const pushP = rulesP.then((r) => loadPush(f.from, f.to, r).catch(() => null));
+    const reqsP = loadPushRequests(isAdmin ? null : team.name).catch(() => null);
+    const [orders, prevOrders, current, mix, spu, test, extra, media, top, spuRows, rules, company, cost, rev, prevMix, prevRev] = await Promise.all([
       loadOrders(team.name, f.from, f.to),
       loadOrders(team.name, prev.from, prev.to),
       loadCurrent(team.name, f.from),
@@ -873,13 +896,15 @@ async function localQlhnPageOnce(user, sp) {
       loadSpu(team.name, f.from, f.to),
       loadTest(team.name),
       loadExtra(team.name),
-      loadMedia(team.name, f.from, f.to),
+      mediaP,
       loadTop(team.name, f.from, f.to),
-      loadOrderList(team.name, f.from, f.to),
       loadSpuList(team.name, f.from, f.to),
       rulesP,
       rulesP.then((r) => loadCompanyClass(r.sales.slowBelow, r.sales.normalBelow)),
-      showCost ? Promise.all([loadCost(team.name, f.from, f.to, "delivery", excl), loadCost(team.name, f.from, f.to, "order", excl)]) : Promise.resolve(null),
+      showCost ? Promise.all([loadCost(team.name, f.from, f.to, "delivery", excl), loadCost(team.name, f.from, f.to, "order", excl)]).catch((e) => {
+        if (isStmtTimeout(e)) return null;
+        throw e;
+      }) : Promise.resolve(null),
       showCost ? loadRevMix(team.name, f.from, f.to, "order").catch(() => null) : Promise.resolve(null),
       loadMix(team.name, pm.from, pm.to).catch(() => null),
       showCost ? loadRevMix(team.name, pm.from, pm.to, "order").catch(() => null) : Promise.resolve(null)
@@ -887,12 +912,7 @@ async function localQlhnPageOnce(user, sp) {
     if (spuRows.length && spuRows[0].length < 7) {
       return { missing: "H\xE0m tr_spu_list c\xF2n b\u1EA3n c\u0169. Ch\u1EC9 c\u1EA7n ch\u1EA1y l\u1EA1i file 071_team_report_lists.sql (m\u1ED9t file n\xE0y) trong Supabase SQL Editor r\u1ED3i t\u1EA3i l\u1EA1i trang; kh\xF4ng ch\u1EA1y l\u1EA1i 067." };
     }
-    const qldh = await qldhP;
-    const [pushData, pushReqs] = await Promise.all([
-      loadPush(f.from, f.to, rules).catch(() => null),
-      loadPushRequests(isAdmin ? null : team.name).catch(() => null)
-    ]);
-    const teamWin = await loadTeamWin(team.name, team.id, media.win_list.map((r) => r[0]), f.from, f.to).catch(() => null);
+    const [qldh, pushData, pushReqs, teamWin] = await Promise.all([qldhP, pushP, reqsP, teamWinP]);
     return {
       empty: false,
       isAdmin,
@@ -913,7 +933,6 @@ async function localQlhnPageOnce(user, sp) {
       extra,
       media,
       top,
-      lines,
       spuRows,
       rules,
       company,
@@ -933,6 +952,7 @@ async function localQlhnPageOnce(user, sp) {
 }
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
+  localQlhnLines,
   localQlhnPage
 });
 //# sourceMappingURL=qlhn-bundle.cjs.map
