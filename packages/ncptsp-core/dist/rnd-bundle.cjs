@@ -1285,6 +1285,17 @@ var init_staff_teams = __esm({
 });
 
 // src/lib/spu-data.ts
+async function loadVideoDetails(ids) {
+  const out = /* @__PURE__ */ new Map();
+  const uniq = [...new Set(ids.filter(Boolean))];
+  const parts = [];
+  for (let i = 0; i < uniq.length; i += 150) parts.push(uniq.slice(i, i + 150));
+  for (let i = 0; i < parts.length; i += 6) {
+    const res = await Promise.all(parts.slice(i, i + 6).map((c) => sb.social().from("posts").select("id, message, permalink_url, thumbnail_url").in("id", c)));
+    for (const { data } of res) for (const p of data ?? []) out.set(String(p.id), { title: String(p.message ?? "").replace(/#[\p{L}\p{N}_]+/gu, "").trim(), url: p.permalink_url ?? null, thumb: p.thumbnail_url ?? null });
+  }
+  return out;
+}
 async function loadSpuRows() {
   if (cache && Date.now() - cache.at < 3e5) return cache.rows;
   return (await computeSpuRows(false)).rows;
@@ -4134,6 +4145,8 @@ function testCostReportCached(f) {
 init_pipeline();
 init_spu_rules();
 init_spu_dash();
+init_spu_data();
+init_video_win_data();
 init_spu_winflags();
 
 // src/lib/spu-win.ts
@@ -4337,6 +4350,12 @@ function wireJson(value) {
   return value;
 }
 var one2 = (sp, k) => sp[k] || void 0;
+async function loadSpuAlertEnrich(dash) {
+  if (!dash?.vids?.items?.length) return null;
+  const ids = dash.vids.items.slice(0, 10).map(({ x }) => x.id);
+  const [vidDetail, first3d] = await Promise.all([loadVideoDetails(ids), loadFirstDays(ids, 3)]);
+  return { vidDetail: Object.fromEntries(vidDetail), first3d: Object.fromEntries(first3d) };
+}
 async function localRndDashboardPage(user, sp) {
   const isMedia = user.role === "media";
   const view = one2(sp, "view") === "test" ? "test" : one2(sp, "view") === "rnd" && !isMedia ? "rnd" : "overview";
@@ -4380,6 +4399,7 @@ async function localRndDashboardPage(user, sp) {
   ]);
   const [videoWin, flowN, rndTraffic] = await Promise.all([pVideoWin, pFlow, pTraffic]);
   const monthly = daysBetween(f.from, f.to) >= 28 && daysBetween(f.from, f.to) <= 31;
+  const spuAlertEnrich = !isRndView && dashN ? await loadSpuAlertEnrich(dashN) : null;
   return {
     view,
     isMedia,
@@ -4398,7 +4418,8 @@ async function localRndDashboardPage(user, sp) {
     videoWin,
     spuRules,
     monthly,
-    canSeeCost
+    canSeeCost,
+    spuAlertEnrich
   };
 }
 

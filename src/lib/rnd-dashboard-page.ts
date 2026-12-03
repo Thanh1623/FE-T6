@@ -8,6 +8,9 @@ import { winNotices } from "@/lib/rnd-dashboard";
 import { getTeams } from "@/lib/pipeline";
 import { loadSpuRules, loadVideoWinRules } from "@/lib/spu-rules";
 import { loadDashSpu } from "@/lib/spu-dash";
+import { loadVideoDetails, type VideoDetail } from "@/lib/spu-data";
+import { loadFirstDays } from "@/lib/video-win-data";
+import type { First3d } from "@/lib/video-win";
 import { loadLaunchWinFlagsByMarket, loadRollingWinByMarket } from "@/lib/spu-winflags";
 import { spuWinStats } from "@/lib/spu-win";
 import { canSeeProfit, isRndEditor, type CurrentUser } from "@/lib/session";
@@ -26,6 +29,19 @@ function wireJson(value: unknown): unknown {
 }
 
 const one = (sp: PageQuery, k: string) => sp[k] || undefined;
+
+export type SpuAlertEnrich = {
+  vidDetail: Record<string, VideoDetail>;
+  first3d: Record<string, First3d>;
+};
+
+/** SpuAlerts enrichment — chạy trên Nest (thin); Next không gọi service-role khi USE_NEST_ALL=1. */
+async function loadSpuAlertEnrich(dash: Awaited<ReturnType<typeof loadDashSpu>> | null): Promise<SpuAlertEnrich | null> {
+  if (!dash?.vids?.items?.length) return null;
+  const ids = dash.vids.items.slice(0, 10).map(({ x }) => x.id);
+  const [vidDetail, first3d] = await Promise.all([loadVideoDetails(ids), loadFirstDays(ids, 3)]);
+  return { vidDetail: Object.fromEntries(vidDetail), first3d: Object.fromEntries(first3d) };
+}
 
 /** Page payload for `/rnd/dashboard`. Test-view still loads TestResults on Next. */
 export async function localRndDashboardPage(user: CurrentUser, sp: PageQuery) {
@@ -72,6 +88,7 @@ export async function localRndDashboardPage(user: CurrentUser, sp: PageQuery) {
   ]);
   const [videoWin, flowN, rndTraffic] = await Promise.all([pVideoWin, pFlow, pTraffic]);
   const monthly = daysBetween(f.from, f.to) >= 28 && daysBetween(f.from, f.to) <= 31;
+  const spuAlertEnrich = !isRndView && dashN ? await loadSpuAlertEnrich(dashN) : null;
   return {
     view: view as "rnd" | "overview",
     isMedia,
@@ -91,5 +108,6 @@ export async function localRndDashboardPage(user: CurrentUser, sp: PageQuery) {
     spuRules,
     monthly,
     canSeeCost,
+    spuAlertEnrich,
   };
 }

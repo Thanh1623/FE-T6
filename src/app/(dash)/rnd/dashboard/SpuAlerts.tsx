@@ -5,7 +5,10 @@ import { ACTION_LABEL, type View } from "@/lib/spu-tracking";
 import type { SpuVideo } from "@/lib/spu-videos";
 import { videoWinOf } from "@/lib/video-win";
 import { loadFirstDays } from "@/lib/video-win-data";
-import { loadVideoDetails } from "@/lib/spu-data";
+import { loadVideoDetails, type VideoDetail } from "@/lib/spu-data";
+import type { SpuAlertEnrich } from "@/lib/rnd-dashboard-page";
+import type { First3d } from "@/lib/video-win";
+import { nestThin } from "@/lib/nest";
 import AlertTabs from "./AlertTabs";
 
 type VideoWin = { rules: KpiRule[]; match: "all" | "any" };
@@ -41,8 +44,9 @@ const Tag = ({ text, cls }: { text: string; cls: string }) => <span className={`
 // Cảnh báo của dashboard Toàn công ty — tính từ chính dữ liệu trang "Theo dõi SPU" (tồn kho × video × bán): mỗi cảnh báo là một nhóm SPU
 // theo gợi ý hành động, và danh sách video là video đã đăng của các SPU đó. Bấm mã / tên để mở ngăn video của SPU ở trang Theo dõi SPU.
 // views: SPU Active toàn công ty trong kỳ (có lọc team thì chỉ SPU team đã đăng video) · vids: tổng số video tiềm năng + top theo lượt xem — tính ở lib/spu-dash.ts
-export default async function SpuAlerts({ videoWin, views, vids }: {
+export default async function SpuAlerts({ videoWin, views, vids, enrich }: {
   videoWin: VideoWin; views: View[]; vids: { total: number; items: { x: SpuVideo; code: string }[] };
+  enrich?: SpuAlertEnrich | null;
 }) {
   const byViews = (a: View, b: View) => (b.views ?? 0) - (a.views ?? 0);
   const pick = (f: (v: View) => boolean) => views.filter(f).sort(byViews);
@@ -54,8 +58,17 @@ export default async function SpuAlerts({ videoWin, views, vids }: {
 
   // Chỉ 8 video hiển thị mới cần nội dung / link (nạp riêng, nhẹ) — danh sách đầy đủ chỉ cần ngày, kênh, lượt xem
   const topVids = vids.items.slice(0, LIMIT);
-  const vidDetail = await loadVideoDetails(topVids.map(({ x }) => x.id));
-  const first3d = await loadFirstDays(topVids.map(({ x }) => x.id), 3);   // Video Win theo N ngày đầu kể từ ngày đăng
+  const ids = topVids.map(({ x }) => x.id);
+  const vidDetail: Map<string, VideoDetail> = enrich?.vidDetail
+    ? new Map(Object.entries(enrich.vidDetail))
+    : nestThin()
+      ? new Map()
+      : new Map((await loadVideoDetails(ids)).entries());
+  const first3d: Map<string, First3d> = enrich?.first3d
+    ? new Map(Object.entries(enrich.first3d))
+    : nestThin()
+      ? new Map()
+      : await loadFirstDays(ids, 3);
   const shownVids = topVids.map(({ x, code }) => { const d = vidDetail.get(x.id); return { x: { ...(d ? { ...x, title: d.title || x.title, url: d.url, thumb: d.thumb } : x), first3d: first3d.get(x.id) }, code }; });
 
   const href = (code: string) => `/spu?spu=${code}`;

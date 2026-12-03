@@ -198,7 +198,7 @@ export default async function RndDashboardPage({ searchParams }: PageProps<"/rnd
           </details>
         </Section>
           <Section title="Cảnh báo sản phẩm và video tiềm năng" hint="Tính từ dữ liệu Theo dõi SPU (tồn kho × video × bán, dữ liệu tồn kho mẫu). Bấm tab để xem từng loại cảnh báo, bấm một dòng để mở danh sách video của SPU">
-            <SpuAlerts videoWin={videoWin} views={dash.alertViews} vids={dash.vids} />
+            <SpuAlerts videoWin={videoWin} views={dash.alertViews} vids={dash.vids} enrich={data.spuAlertEnrich} />
           </Section>
         </>
       ) : (
