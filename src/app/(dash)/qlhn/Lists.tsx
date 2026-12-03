@@ -62,6 +62,7 @@ const code = (c: string) => <b className="code">{c}</b>;
 
 // ===== Sản phẩm trong đơn hàng =====
 const ST: Record<LineStatus, [string, string]> = { d: ["Đã giao hàng", "ok"], c: ["Còn hàng, chưa giao", "info"], t: ["Thiếu hàng", "bad"], m: ["Đang chế tác", "warn"], r: ["Đã hoàn hàng", "mute"] };
+const st = (s: string | undefined) => ST[s as LineStatus] ?? [s || "Không rõ", "mute"];
 const RET: Record<string, string> = { i: "Đang trả hàng", p: "Đã trả một phần", f: "Đã trả toàn bộ" };
 const LINE_COLS: Col<OrderLine>[] = [
   { h: "Ngày đặt", v: (r) => r[0] + r[1], f: (r) => dm(r[0]) },
@@ -70,7 +71,7 @@ const LINE_COLS: Col<OrderLine>[] = [
   { h: "SKU", v: (r) => r[3], f: (r) => r[3] },
   { h: "Tên sản phẩm", cls: "nmc", v: (r) => r[4], t: (r) => r[4], f: (r) => r[4] },
   { h: "SL", n: true, v: (r) => r[5], f: (r) => <b>{r[5]}</b> },
-  { h: "Trạng thái", v: (r) => r[6], f: (r) => <><Pill tone={ST[r[6]][1]}>{ST[r[6]][0]}</Pill>{r[8] ? <> <Pill tone={r[8] === "i" ? "warn" : "mute"}>{RET[r[8]]}</Pill></> : null}</> },
+  { h: "Trạng thái", v: (r) => r[6], f: (r) => <><Pill tone={st(r[6])[1]}>{st(r[6])[0]}</Pill>{r[8] ? <> <Pill tone={r[8] === "i" ? "warn" : "mute"}>{RET[r[8]] ?? r[8]}</Pill></> : null}</> },
   { h: "Số ngày xử lý", n: true, v: (r) => r[7], f: (r) => (r[6] === "d" ? <b>{r[7]} ngày</b> : r[6] === "r" ? <span className="hint">—</span> : <span className="hint">chờ {r[7]} ngày</span>) },
 ];
 const LINE_FILTERS: Filter<OrderLine>[] = [
