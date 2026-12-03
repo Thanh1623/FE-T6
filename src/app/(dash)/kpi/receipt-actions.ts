@@ -6,7 +6,6 @@ import { sb } from "@/lib/supabase/admin";
 import { parseReceipts } from "@/lib/receipt-import";
 import { invalidateSpuRows } from "@/lib/spu-data";
 import { logged } from "@/lib/system-log";
-import { viaNest } from "@/lib/nest";
 
 export type ReceiptImportState = { ok?: boolean; error?: string; file?: string; saved?: number; skus?: number; pending?: number; skipped?: number; from?: string | null; to?: string | null };
 
@@ -46,7 +45,7 @@ async function importReceiptsRaw(_: ReceiptImportState, form: FormData): Promise
 }
 
 export async function importReceipts(prev: ReceiptImportState, form: FormData): Promise<ReceiptImportState> {
-  return viaNest("RECEIPT", "importReceipts", [prev, form], () => logged("import_receipts", ["admin", "rnd"], () => importReceiptsRaw(prev, form),
+  return logged("import_receipts", ["admin", "rnd"], () => importReceiptsRaw(prev, form),
     (r) => `${r.file ?? ""} · ${(r.saved ?? 0).toLocaleString("vi-VN")} lô nhập, ${(r.skus ?? 0).toLocaleString("vi-VN")} SKU${r.from ? `, ${r.from} → ${r.to}` : ""}`,
-    (r) => ({ file: r.file, rows: r.saved, skus: r.skus, pending: r.pending, skipped: r.skipped, from: r.from, to: r.to })));
+    (r) => ({ file: r.file, rows: r.saved, skus: r.skus, pending: r.pending, skipped: r.skipped, from: r.from, to: r.to }));
 }

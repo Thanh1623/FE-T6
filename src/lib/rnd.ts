@@ -12,6 +12,7 @@ import { loadCodeLinks } from "@/lib/code-links";
 import { loadVideoWinRules } from "@/lib/spu-rules";
 import { buildMetrics, checkRules, rulesPass } from "@/lib/eval/rules";
 import { KPI_METRICS, type KpiRule } from "@/lib/kpi-constants";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 export { RND_BUCKET, RND_FIELDS, RND_STATUS, type RndStatus } from "@/lib/rnd-constants";
 
 export type RndProduct = {
@@ -126,7 +127,7 @@ export async function getFieldSuggestions() {
 }
 
 const DAY_MS = 86_400_000;
-const vnToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+const vnToday = () => VN_DAY_FMT.format(new Date());
 const shift = (d: string, n: number) => new Date(Date.parse(d) + n * DAY_MS).toISOString().slice(0, 10);
 
 export type CardStats = {
@@ -170,14 +171,13 @@ export async function getCardStats(input: CardInput[]): Promise<Record<string, C
       if (r) { s.posts = r.posts; s.videos = r.videos; s.views = r.views; s.viewers = r.viewers; s.reactions = r.reactions; s.clicks = r.clicks; s.since = r.first; }
     }
   } else {
-    const { data, error } = await sb.social().from("posts")
+    // PHẢI phân trang: PostgREST cắt 1.000 dòng và không báo lỗi — có ~35.000 bài mang mã, đọc một lượt sẽ thiếu số liệu của phần lớn mã
+    posts = await fetchAll<P>((a, b) => sb.social().from("posts")
       .select("published_at, kind, product_codes, views, viewers, reactions, clicks")
-      .overlaps("product_codes", codes);
-    if (error) throw error;
-    posts = (data ?? []) as P[];
+      .overlaps("product_codes", codes).order("id").range(a, b));
   }
   for (const post of posts) {
-    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(post.published_at));
+    const day = VN_DAY_FMT.format(new Date(post.published_at));
     for (const p of products) {
       if (!codesOf(p).some((c) => post.product_codes.includes(c))) continue;
       const from = trafficFrom(p);
@@ -255,7 +255,7 @@ export async function getProductVideos(p: CardInput): Promise<ProductVideo[]> {
   if (error) throw error;
   const kpi = await loadTrafficKpi();
   const from = trafficFrom(p);
-  const day = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
+  const day = (iso: string) => VN_DAY_FMT.format(new Date(iso));
   return (data ?? []).filter((x) => !from || day(x.published_at as string) >= from).map((x) => ({
     id: x.id as string, channel_id: x.channel_id as string, published_at: x.published_at as string, message: (x.message as string | null) ?? null,
     permalink_url: (x.permalink_url as string | null) ?? null, thumbnail_url: (x.thumbnail_url as string | null) ?? null,

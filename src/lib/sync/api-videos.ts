@@ -1,6 +1,7 @@
 import "server-only";
 import { fetchAll, fetchAllByKey, sb } from "@/lib/supabase/admin";
 import { logSystem, type Actor } from "@/lib/system-log";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 
 // Các phần kéo theo nhiều mã (gắn nhãn, chụp lịch sử, xoá bộ đệm) nạp khi cần — chạy thử (dryRun) không phải nạp chúng
 const lazy = {
@@ -227,7 +228,7 @@ export async function syncApiVideos(platform: Platform, opts: { dryRun?: boolean
     await lazy.snap(rows.map(snap));
     if (viralIds.size) {
       // Video CŨ bứt phá: ghi thêm MỐC TRƯỚC khi bứt phá (số đang lưu trước lần ghi này, gắn ngày hôm qua) — không có mốc này thì Win Traffic cuốn chiếu không biết video đã tăng bao nhiêu
-      const yesterday = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(Date.now() - DAY));
+      const yesterday = VN_DAY_FMT.format(new Date(Date.now() - DAY));
       await lazy.snap(rows.filter((r) => viralIds.has(r.id)).flatMap((r) => { const cur = have.get(r.id); return cur ? [{ id: r.id, published_at: r.published_at, views: n0(cur.views), reactions: n0(cur.reactions), viewers: n0(cur.viewers), clicks: 0, comments: cur.comments }] : []; }), true, yesterday);
       await lazy.snap(rows.filter((r) => viralIds.has(r.id)).map(snap), true);
     }

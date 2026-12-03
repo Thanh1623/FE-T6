@@ -1,5 +1,6 @@
 import "server-only";
 import { sb } from "@/lib/supabase/admin";
+import { inChunks } from "@/lib/paging";
 import type { AutoResult, Check, Metrics } from "@/lib/eval/rules";
 
 export type Forecast = { views: number; viewers: number; qty_net: number; predicted: AutoResult; days_left: number } | null;
@@ -103,12 +104,8 @@ export async function getEvaluation(code: string) {
 
 export async function getEvaluationsByProduct(ids: string[]) {
   if (!ids.length) return {} as Record<string, Evaluation>;
-  const rows: Evaluation[] = [];
-  for (let i = 0; i < ids.length; i += 200) {
-    const { data, error } = await sb.rnd().from("evaluations").select("*").in("product_id", ids.slice(i, i + 200));
-    if (error) throw error;
-    rows.push(...(data as Evaluation[]));
-  }
+  // Theo nhóm: .in() với hàng nghìn mã vượt giới hạn độ dài đường dẫn → "Bad Request" (tab Mã theo dõi truyền cả ~1.070 mẫu và không mở được)
+  const rows = await inChunks<Evaluation>(ids, (c) => sb.rnd().from("evaluations").select("*").in("product_id", c));
   return Object.fromEntries(rows.map((e) => [e.product_id!, e]));
 }
 

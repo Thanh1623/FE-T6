@@ -7,13 +7,14 @@ import { flagged } from "@/lib/rnd-options";
 import { getRndOptions } from "@/lib/pipeline";
 import { loadCodeLinks } from "@/lib/code-links";
 import { DEFAULT_COMMERCIAL_RULES, evaluateCommercialMath, type CommercialInput, type CommercialResult, type CommercialRules } from "@/lib/commercial-math";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 
 // Đánh giá thương mại hoá cho 1 mẫu — CHỈ mẫu mới trong quy trình R&D (có P-stage: mẫu R&D và mẫu Media test đã được đưa vào R&D), không áp dụng cho mẫu cũ trong kho.
 // Nguồn: chi phí mẫu (đơn đặt mẫu + chi phí khác), Ads, chi phí quay mẫu (nhập tay) · số bán thực tế toàn hệ thống từ ngày mở bán (trừ kênh bảo hành) · giá vốn / giá bán dự kiến khi chưa đủ số bán.
 export const COMMERCIAL_RULES_KEY = "commercial_rules";
 
 const DAY = 86_400_000;
-const vnDay = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(d);
+const vnDay = (d: Date) => VN_DAY_FMT.format(d);
 const dayDiff = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
 const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
 const num = (v: unknown, d: number, min = 0) => (typeof v === "number" && Number.isFinite(v) && v >= min ? v : d);

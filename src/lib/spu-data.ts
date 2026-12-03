@@ -2,6 +2,7 @@ import "server-only";
 import { unstable_cache } from "next/cache";
 import { fetchAll, sb } from "@/lib/supabase/admin";
 import { heavyRpc } from "@/lib/db-gate";
+import { isMissingFunction, splitOnTimeout } from "@/lib/read-split";
 import { TAG, bust, bustSoft } from "@/lib/cache-tags";
 import { loadSkuOverrides } from "@/lib/sku-overrides";
 import { canonOf, loadSpuAliases } from "@/lib/spu-alias";
@@ -11,6 +12,7 @@ import { loadStaffLookup } from "@/lib/staff-teams";
 import { getTeams } from "@/lib/pipeline";
 import { groupOfProduct, isNonProduct, spuOf } from "@/lib/spu-code";
 import type { SpuRow, SpuSale, SpuVid } from "@/lib/spu-tracking";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 
 // Dữ liệu THẬT cho trang "Theo dõi hiệu quả SPU" và các khối SPU ở Dashboard (thay cho dữ liệu mẫu trước đây):
 //   • Danh sách SPU + số mã con: sales.inventory_skus (mọi SKU trong file tồn Sapo, gộp theo mã SPU = phần trước dấu "-")
@@ -20,7 +22,7 @@ import type { SpuRow, SpuSale, SpuVid } from "@/lib/spu-tracking";
 // Hiện MỌI mã trong file tồn kho (kể cả hộp, khăn lau, đá rời, charm, mã trung gian — nhóm "Khác"); nhóm hàng phân theo tên sản phẩm (lib/spu-code groupOfProduct), thiếu tên thì theo tiền tố mã.
 
 const DAY = 86_400_000;
-const vnDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
+const vnDay = (iso: string) => VN_DAY_FMT.format(new Date(iso));
 const dayDiff = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
 const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
 const PLATFORM: Record<string, "FB" | "IG" | "TT"> = { facebook: "FB", instagram: "IG", tiktok: "TT" };
@@ -187,9 +189,15 @@ type VideoPost = { id: string; channel_id: string; published_at: string; views: 
 type VideoTuple = [string, string, string, number | null, string[]];
 const videoChunk = (revalidate: number) => unstable_cache(
   async (fromIso: string, toIso: string): Promise<VideoTuple[]> => {
-    // Đường nhanh (migration 088): MỘT lượt gọi hàm SQL trả cả đoạn; chưa chạy migration / lỗi → phân trang như cũ
-    const fast = await heavyRpc(() => sb.sales().rpc("video_posts_chunk", { p_from: fromIso, p_to: toIso }), 2, 2000);   // ≤ 3 đoạn chạy cùng lúc + thử lại khi quá thời gian (7 đoạn song song từng làm 3 đoạn bị 500)
-    if (!fast.error && Array.isArray(fast.data)) return fast.data as VideoTuple[];
+    // Đường nhanh (migration 088): MỘT lượt gọi hàm SQL trả cả đoạn (≤ 3 đoạn cùng lúc, thử lại khi quá giờ; vẫn quá giờ thì chia đôi đoạn).
+    // CHỈ khi chưa có hàm mới phân trang như cũ: trước đây quá giờ cũng chuyển sang phân trang (6 trang song song, mỗi trang tự thử lại) làm database càng bận
+    try {
+      return await splitOnTimeout(Date.parse(fromIso), Date.parse(toIso), 2, async (a, b) => {
+        const fast = await heavyRpc(() => sb.sales().rpc("video_posts_chunk", { p_from: new Date(a).toISOString(), p_to: new Date(b).toISOString() }), 2, 2000);
+        if (fast.error) throw fast.error;
+        return fast.data as VideoTuple[];
+      });
+    } catch (e) { if (!isMissingFunction(e)) throw e; }
     const rows = await fetchAll<VideoPost>((a, b) =>
       sb.social().from("posts").select("id, channel_id, published_at, views, product_codes")   // CỘT NHẸ: nội dung / link / ảnh bìa chỉ nạp khi mở ngăn video (loadVideoDetails)
         .in("kind", ["video", "reel"]).neq("product_codes", "{}").gte("published_at", fromIso).lt("published_at", toIso).order("published_at").order("id").range(a, b));
@@ -323,9 +331,17 @@ async function loadStockFresh() {
 // ƯU TIÊN file đơn hàng đã nhập (nút "Nhập số bán") — đầy đủ và do bạn kiểm soát; chưa nhập thì dùng số Sapo đồng bộ (sales.daily_sales).
 // Map rỗng = không có nguồn nào → "chưa có dữ liệu bán"
 type OrderGroup = { code: string; day: string; staff: string | null; tags: string | null; status: string | null; qty: number; lines: number };
+type OrderGroupTuple = [string, string, string | null, string | null, string | null, number, number];
 const orderGroupsCached = unstable_cache(
-  async (since: string) => fetchAll<OrderGroup>((a, b) => sb.sales().rpc("spu_order_groups", { p_since: `${since}T00:00:00+07:00` }).range(a, b) as never),
-  ["spu-order-groups", "v2"], { tags: [TAG.spuData], revalidate: 21_600 },
+  async (since: string): Promise<OrderGroup[]> => {
+    const p_since = `${since}T00:00:00+07:00`;
+    // Một lượt gọi trả cả kết quả (migration 109). Hàm cũ trả dạng bảng: mỗi trang 1.000 dòng database lại tính lại từ đầu
+    const one = await heavyRpc(() => sb.sales().rpc("spu_order_groups_json", { p_since }), 3, 2000);
+    if (!one.error) return (one.data as OrderGroupTuple[]).map(([code, day, staff, tags, status, qty, lines]) => ({ code, day, staff, tags, status, qty, lines }));
+    if (!isMissingFunction(one.error)) throw one.error;
+    return fetchAll<OrderGroup>((a, b) => sb.sales().rpc("spu_order_groups", { p_since }).range(a, b) as never);
+  },
+  ["spu-order-groups", "v3"], { tags: [TAG.spuData], revalidate: 21_600 },
 );
 async function loadSold30(since: string, today: string, teamOfLine: (staff: string | null, tags: string | null) => string | null, teamOfChannel: (id: string | null) => string | null, canon: (code: string) => string = (c) => c) {
   const out = new Map<string, number>(), byTeam = new Map<string, Record<string, number>>(), saleLines = new Map<string, SpuSale[]>();
@@ -351,7 +367,7 @@ async function loadSold30(since: string, today: string, teamOfLine: (staff: stri
       days.sort();
       return { map: out, byTeam, saleLines, source: "orders" as const, lines, qty, teamQty, from: days[0] ?? null, to: days[days.length - 1] ?? null };
     }
-  } catch { /* chưa chạy migration 047 → đọc từng dòng như cũ */ }
+  } catch (e) { if (!isMissingFunction(e)) throw e; /* chưa chạy migration 047 → đọc từng dòng như cũ. Lỗi khác (quá giờ…) phải báo ra, không lặng lẽ đổi sang nguồn khác cho số sai */ }
   type L = { code: string; qty: number; status: string | null; ordered_at: string; tags?: string | null; staff?: string | null };
   const q = (cols: string) => fetchAll<L>((a, b) => sb.sales().from("imported_order_lines").select(cols).gt("price", 0).gte("ordered_at", `${since}T00:00:00+07:00`).order("order_id").order("sku").range(a, b) as never);
   try {

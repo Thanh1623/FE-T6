@@ -56,7 +56,7 @@ export default function FilterBar({ filters, teams, accounts, channels, scopeAll
   }
 
   return (
-    <div className={`flex flex-wrap items-center ${compact ? "gap-1.5" : "gap-2"} ${pending ? "opacity-60" : ""}`}>
+    <div className={`filter-row flex flex-wrap items-center ${compact ? "gap-1.5" : "gap-2"} ${pending ? "opacity-60" : ""}`}>
       {only !== "selects" && (
         <DateRangeSelect compact={compact} range={filters.range} from={filters.from} to={filters.to}
           onPick={(range, from, to) => go(range === "custom" ? { range, from: from!, to: to! } : { range })} />

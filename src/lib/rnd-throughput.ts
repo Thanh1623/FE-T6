@@ -2,6 +2,7 @@ import "server-only";
 import { fetchAll, sb } from "@/lib/supabase/admin";
 import { entryDate, type PipelineItem } from "@/lib/pipeline";
 import { stageIndex, type Stage } from "@/lib/pipeline-constants";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 
 // Tốc độ ra mẫu mới của R&D: số mẫu đạt từng mốc MỖI TUẦN (không theo lứa — đếm theo ngày xảy ra sự kiện) + thời gian xử lý trung vị.
 // Mốc lấy từ dữ liệu từng bảng (như dashboard theo lứa): sưu tầm · duyệt · 3D đạt · nhận mẫu · source xong · lên video · Win.
@@ -18,7 +19,7 @@ export const EVENTS = [
 ] as const;
 export type EventKey = (typeof EVENTS)[number]["key"];
 
-const vn = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
+const vn = (iso: string) => VN_DAY_FMT.format(new Date(iso));
 const dayMs = (d: string) => Date.parse(`${d.slice(0, 10)}T00:00:00Z`);
 // Thứ Hai của tuần chứa ngày d (YYYY-MM-DD)
 const weekStart = (d: string) => new Date(dayMs(d) - ((new Date(dayMs(d)).getUTCDay() + 6) % 7) * DAY).toISOString().slice(0, 10);

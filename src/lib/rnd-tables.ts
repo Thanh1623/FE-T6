@@ -16,12 +16,13 @@ import { loadCards, loadScoreCfg, rowScoreFor } from "@/lib/rnd-score";
 import { KPI_METRICS, type KpiMetric } from "@/lib/kpi-constants";
 import type { Opt } from "@/lib/rnd-options";
 import type { CellValue, Col, GridRow } from "@/components/grid/types";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 
 // Dựng cột + dòng cho từng bảng R&D (Sưu tầm → 3D → Đặt hàng → Media → Traffic → Duyệt Win → Hiệu quả).
 // Mỗi bảng dùng chung 1 bản ghi mẫu (rnd.products); cột ★ là tra cứu từ bảng khác.
 
 const DAY = 86_400_000;
-const vnDate = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
+const vnDate = (iso: string) => VN_DAY_FMT.format(new Date(iso));
 const days = (from: string | null, to: string | null) =>
   from ? Math.max(0, Math.round((Date.parse((to ?? new Date().toISOString()).slice(0, 10)) - Date.parse(from.slice(0, 10))) / DAY)) : null;
 

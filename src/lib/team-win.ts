@@ -7,6 +7,7 @@ import type { KpiRule } from "@/lib/kpi-constants";
 import { buildMetrics, checkRules, decideAuto, rulesPass, type AutoResult } from "@/lib/eval/rules";
 import { loadSpuRules } from "@/lib/spu-rules";
 import { isTestCode } from "@/lib/tags";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 
 // "WIN CỦA TEAM" (trong kỳ đang lọc; hai điều kiện Win Traffic như bộ máy đánh giá — xem dưới): chấm từng SPU bằng ĐÚNG bộ KPI Win và số ngày cửa sổ của bộ máy đánh giá R&D (Cài đặt → Quy tắc Win) nhưng CHỈ tính phần của một team:
 //   • video: bài đăng của các kênh thuộc team (social.channels.team_id) ; số bán: đơn của nhân viên thuộc team (sales.tr_lines: bỏ kênh ADS, đơn RD*, đơn huỷ, dòng giá 0; chưa trừ hoàn)
@@ -17,7 +18,7 @@ import { isTestCode } from "@/lib/tags";
 export type TeamWinRow = { result: AutoResult; qty: number; views: number };
 
 const DAY = 86_400_000;
-const vnDate = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
+const vnDate = (iso: string) => VN_DAY_FMT.format(new Date(iso));
 const daysBetweenIso = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / DAY);
 
 type Post = { channel_id: string; published_at: string; kind: string; product_codes: string[]; views: number; viewers: number; reactions: number; clicks: number };

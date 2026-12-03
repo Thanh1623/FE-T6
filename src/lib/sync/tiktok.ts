@@ -3,9 +3,10 @@ import { sb } from "@/lib/supabase/admin";
 import { getUser, listVideos, refreshToken } from "@/lib/tiktok/api";
 import { dailyDelta, followDelta, type Counts } from "@/lib/tiktok/delta";
 import { snapshotPosts } from "@/lib/sync/snapshots";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 
 const DAY_MS = 86_400_000;
-const vnDay = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(ms));
+const vnDay = (ms: number) => VN_DAY_FMT.format(new Date(ms));
 
 export type TikTokChannel = { id: string; platform: string; name: string; last_synced_at?: string | null };
 type TokenRow = { channel_id: string; open_id: string; access_token: string; refresh_token: string; access_expires_at: string; refresh_expires_at: string; scope: string | null };

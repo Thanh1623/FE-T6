@@ -8,6 +8,7 @@ import type { WinFlags, WinRules } from "@/lib/spu-tracking";
 import type { Market } from "@/lib/channel-market";
 
 import { heavyQuery } from "@/lib/db-gate";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 // QUY TẮC WIN DUY NHẤT (biên bản họp R&D × ĐVKD, ngưỡng chỉnh ở trang KPI → core.settings 'spu_rules'.win) — xem docs/KIEN-TRUC-TONG-HOP-SPU.md, mục 6.1.
 // Cùng một bộ ngưỡng, HAI cách tính tuỳ đối tượng:
 //   1) CUỐN CHIẾU (loadRollingWin) — SPU đang bán (trang Theo dõi đẩy hàng, Dashboard S2–S4). KHÔNG phụ thuộc kỳ lọc, luôn tính theo "ngày gần nhất":
@@ -21,10 +22,10 @@ import { heavyQuery } from "@/lib/db-gate";
 
 const DAY = 86_400_000;
 const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
-const vnDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
+const vnDay = (iso: string) => VN_DAY_FMT.format(new Date(iso));
 
 type Post = { channel_id: string; published_at: string; product_codes: string[]; views: number | null; comments: number | null };
-export type WinArgs = { from: string; to: string; pageIds: string[] | null; channels: string[]; rules: WinRules; codes?: string[] };   // codes: chỉ tính cho các mã này (nhanh hơn nhiều so với quét mọi video có mã)
+export type WinArgs = { from: string; to: string; pageIds: string[] | null; channels: string[]; rules: WinRules; codes?: string[]; salesPageIds?: string[] | null };   // salesPageIds: Page lọc SỐ BÁN (Win Đơn hàng) — bỏ trống = như pageIds; null = mọi đơn (kể cả POS / web / đơn không gắn Page)   // codes: chỉ tính cho các mã này (nhanh hơn nhiều so với quét mọi video có mã)
 type WinOut = { wt: string[]; order: string[] };
 
 // Hàm thuần của bước tính (tách ra để kiểm thử): posts + dòng bán → tập mã đạt
@@ -67,9 +68,10 @@ async function computeFromDb(a: WinArgs): Promise<WinOut> {
   const canon = canonOf(aliases);
   const sapo = new Map((prod ?? []).filter((p) => p.code && p.sapo_code).map((p) => [String(p.code).toUpperCase(), String(p.sapo_code).toUpperCase()]));
   const saleCode = (c: string) => canon(sapo.get(c) ?? c);
+  const salesPages = a.salesPageIds !== undefined ? a.salesPageIds : a.pageIds;
   const loadSales = (codes: string[]) => codes.length ? loadDailySales({
     codes: expandCodes(aliases, [...new Set(codes.map(saleCode))]), from: a.from, to: addDays(a.to, a.rules.order.days),
-    channels: a.channels.length ? a.channels : undefined, pageIds: a.pageIds ? (a.pageIds.length ? a.pageIds : ["-"]) : undefined,
+    channels: a.channels.length ? a.channels : undefined, pageIds: salesPages ? (salesPages.length ? salesPages : ["-"]) : undefined,
   }) : Promise.resolve([]);
   const postsQuery = () => {
     let q = sb.social().from("posts").select("channel_id, published_at, product_codes, views, comments")
@@ -96,7 +98,7 @@ async function computeFromDb(a: WinArgs): Promise<WinOut> {
 const cached = unstable_cache(async (a: WinArgs) => computeFromDb(a), ["spu-winflags", "v3"], { tags: [TAG.spuData], revalidate: 21_600 });
 
 export async function loadLaunchWinFlags(a: WinArgs): Promise<WinFlags> {
-  const norm: WinArgs = { ...a, codes: a.codes ? [...new Set(a.codes.map((c) => c.toUpperCase()))].sort() : undefined, pageIds: a.pageIds ? [...a.pageIds].sort() : null, channels: [...a.channels].sort() };   // cùng bộ lọc → cùng khoá đệm
+  const norm: WinArgs = { ...a, codes: a.codes ? [...new Set(a.codes.map((c) => c.toUpperCase()))].sort() : undefined, pageIds: a.pageIds ? [...a.pageIds].sort() : null, salesPageIds: a.salesPageIds === undefined ? undefined : a.salesPageIds ? [...a.salesPageIds].sort() : null, channels: [...a.channels].sort() };   // cùng bộ lọc → cùng khoá đệm
   let out: WinOut;
   try { out = await cached(norm); } catch { out = await computeFromDb(norm); }
   return { wt: new Set(out.wt), order: new Set(out.order) };
@@ -104,18 +106,19 @@ export async function loadLaunchWinFlags(a: WinArgs): Promise<WinFlags> {
 export const EMPTY_WIN: WinFlags = { wt: new Set(), order: new Set() };
 
 // ===== Chế độ CUỐN CHIẾU =====
-export type RollingArgs = { pageIds: string[] | null; channels: string[]; rules: WinRules };
+export type RollingArgs = { pageIds: string[] | null; channels: string[]; rules: WinRules; salesPageIds?: string[] | null };   // salesPageIds: như WinArgs
 export type RollingWin = WinFlags & {
   meta: { base: string; trafficReady: boolean; videos: number; unknownVideos: number };   // base = mốc đầu cửa sổ lượt xem; trafficReady = false khi chưa chạy migration 062; unknownVideos = video cũ chưa có ảnh chụp (không tính)
 };
 type RollingOut = { wt: string[]; order: string[]; meta: RollingWin["meta"] };
 
 async function rollingFromDb(a: RollingArgs & { today: string }): Promise<RollingOut> {
+  const salesPages = a.salesPageIds !== undefined ? a.salesPageIds : a.pageIds;
   const [gainRes, sales] = await Promise.all([
     heavyQuery(async () => sb.sales().rpc("spu_traffic_gain", { p: { today: a.today, days: a.rules.traffic.days, ...(a.pageIds ? { channels: a.pageIds } : {}) } })),
     loadDailySales({
       from: addDays(a.today, -(a.rules.order.days - 1)), to: a.today,
-      channels: a.channels.length ? a.channels : undefined, pageIds: a.pageIds ? (a.pageIds.length ? a.pageIds : ["-"]) : undefined,
+      channels: a.channels.length ? a.channels : undefined, pageIds: salesPages ? (salesPages.length ? salesPages : ["-"]) : undefined,
     }),
   ]);
   const wt: string[] = [];
@@ -141,7 +144,7 @@ const rollingCached = unstable_cache(async (a: RollingArgs & { today: string }) 
 
 export async function loadRollingWin(a: RollingArgs & { today?: string }): Promise<RollingWin> {
   const today = a.today ?? vnDay(new Date().toISOString());
-  const norm = { today, pageIds: a.pageIds ? [...a.pageIds].sort() : null, channels: [...a.channels].sort(), rules: a.rules };   // cùng bộ lọc → cùng khoá đệm
+  const norm = { today, pageIds: a.pageIds ? [...a.pageIds].sort() : null, salesPageIds: a.salesPageIds === undefined ? undefined : a.salesPageIds ? [...a.salesPageIds].sort() : null, channels: [...a.channels].sort(), rules: a.rules };   // cùng bộ lọc → cùng khoá đệm
   let out: RollingOut;
   try { out = await rollingCached(norm); } catch { out = await rollingFromDb(norm); }
   return { wt: new Set(out.wt), order: new Set(out.order), meta: out.meta };
@@ -156,7 +159,9 @@ const idsOf = (a: MarketScope, m: "vn" | "intl") => (a.pageIds ?? a.poolIds).fil
 const union = (x: ReadonlySet<string>, y: ReadonlySet<string>): Set<string> => new Set([...x, ...y]);
 
 export async function loadRollingWinByMarket(a: MarketScope & { channels: string[]; rules: WinRules; today?: string }): Promise<RollingWin> {
-  const base = { channels: a.channels, rules: a.rules, today: a.today };
+  // Số bán (Win Đơn hàng) KHÔNG chia theo thị trường: luôn lọc theo Team / Page đang chọn (a.pageIds), kể cả đơn POS / web / TikTok Shop không gắn Page.
+  // Trước đây chọn "Trong nước" thì số bán cũng bị giới hạn ở Page trong nước → B0049 bán 36 / 7 ngày chỉ còn ~25 (< 30) nên không Win Đơn hàng / Ngôi sao dù cột "Bán 7N" hiện 36.
+  const base = { channels: a.channels, rules: a.rules, today: a.today, salesPageIds: a.pageIds };
   if (a.market !== "all") return loadRollingWin({ ...base, pageIds: idsOf(a, a.market) });
   const [all, vn, intl] = await Promise.all([
     loadRollingWin({ ...base, pageIds: a.pageIds }),
@@ -171,11 +176,12 @@ export async function loadRollingWinByMarket(a: MarketScope & { channels: string
 
 export async function loadLaunchWinFlagsByMarket(a: MarketScope & Omit<WinArgs, "pageIds">): Promise<WinFlags> {
   const { pageIds: _p, poolIds: _o, markets: _m, market: _k, ...rest } = a; void _p; void _o; void _m; void _k;
-  if (a.market !== "all") return loadLaunchWinFlags({ ...rest, pageIds: idsOf(a, a.market) });
+  const sp = { ...rest, salesPageIds: a.pageIds };   // số bán không chia theo thị trường (xem loadRollingWinByMarket)
+  if (a.market !== "all") return loadLaunchWinFlags({ ...sp, pageIds: idsOf(a, a.market) });
   const [all, vn, intl] = await Promise.all([
-    loadLaunchWinFlags({ ...rest, pageIds: a.pageIds }),
-    loadLaunchWinFlags({ ...rest, pageIds: idsOf(a, "vn") }),
-    loadLaunchWinFlags({ ...rest, pageIds: idsOf(a, "intl") }),
+    loadLaunchWinFlags({ ...sp, pageIds: a.pageIds }),
+    loadLaunchWinFlags({ ...sp, pageIds: idsOf(a, "vn") }),
+    loadLaunchWinFlags({ ...sp, pageIds: idsOf(a, "intl") }),
   ]);
   return { wt: union(vn.wt, intl.wt), order: all.order };
 }

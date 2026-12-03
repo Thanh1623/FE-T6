@@ -3,6 +3,7 @@
 import HoverLink from "@/components/HoverLink";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
 import { useRndStore } from "./rnd-store";
 import { wsKeyOf } from "@/lib/rnd-workspace-types";
 
@@ -27,6 +28,12 @@ const VIEWS = [
 export default function RndTabs({ counts: serverCounts, role }: { counts: Record<string, number>; role?: string }) {
   const path = usePathname();
   const store = useRndStore();
+  const bar = useRef<HTMLElement>(null);
+  // Điện thoại: thanh bảng cuộn ngang → đưa tab đang mở vào giữa tầm nhìn
+  useEffect(() => {
+    const nav = bar.current, on = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (nav && on && nav.scrollWidth > nav.clientWidth) nav.scrollLeft = on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2;
+  }, [path]);
   const counts = store?.counts ?? serverCounts;   // kho làm mới ở nền → số luôn mới
   // Đang ở 1 bảng R&D và bấm sang bảng R&D khác: chỉ đổi URL (không gọi máy chủ) — không gian R&D hiện bảng có sẵn
   // Chỉ hiện ở các bảng R&D (P0–P6) và các trang tổng hợp có trong thanh (Kanban, Thống kê, Mã SPU test, Cấu hình).
@@ -44,16 +51,16 @@ export default function RndTabs({ counts: serverCounts, role }: { counts: Record
   const countOf = (t: { href: string; also?: string[] }) => [t.href, ...(t.also ?? [])].reduce((n, h) => n + (counts[h] ?? 0), 0);
   // Phương án 3: thanh bảng dạng NÚT PHÂN ĐOẠN (khối xám, mục đang chọn nổi trắng) — khác hẳn chip trạng thái của bảng bên dưới
   const cls = (on: boolean) =>
-    `flex min-w-0 items-center justify-start gap-1 whitespace-nowrap rounded-md px-2 py-1.5 text-sm transition ${on ? "bg-surface font-semibold text-ink-1 shadow-sm" : "text-ink-2 hover:bg-surface/60 hover:text-ink-1"}`;
+    `flex min-w-0 items-center justify-start gap-1 whitespace-nowrap rounded-md px-2 py-1.5 text-sm transition max-lg:flex-none max-lg:py-2 ${on ? "bg-surface font-semibold text-ink-1 shadow-sm" : "text-ink-2 hover:bg-surface/60 hover:text-ink-1"}`;
   const viewCls = (on: boolean) => `whitespace-nowrap rounded-md px-2 py-1.5 text-sm ${on ? "bg-accent/10 font-semibold text-accent" : "text-ink-2 hover:bg-grid hover:text-ink-1"}`;
   // Media: Sưu tầm (P0, thêm mẫu được) + từ Hoàn thành mẫu (P3) trở đi
   const media = role === "media";
   const tables = media ? TABLES.filter((t) => ["/rnd", "/rnd/media", "/rnd/traffic", "/rnd/win", "/rnd/commercial"].includes(t.href)) : TABLES;
   const views = media ? [] : VIEWS;   // Media: không có trang tổng hợp nào trên thanh (Mã SPU test mở ở menu bên trái)
   return (
-    <nav className="-mx-4 no-scrollbar flex items-center gap-2 overflow-x-auto px-4 lg:mx-0 lg:px-0">
+    <nav ref={bar} className="relative -mx-4 no-scrollbar flex items-center gap-2 overflow-x-auto px-4 lg:mx-0 lg:px-0">
       {/* Các tab RỘNG BẰNG NHAU: lưới n cột 1fr, chiếm hết chỗ còn lại cạnh Kanban/Thống kê/Cấu hình; tên dài quá thì cắt "…" (đủ tên ở chú thích) */}
-      <div className="grid min-w-[44rem] flex-1 gap-0.5 rounded-md border border-line bg-grid p-1" style={{ gridTemplateColumns: `repeat(${tables.length}, minmax(0, 1fr))` }}>
+      <div className="grid min-w-[44rem] flex-1 gap-0.5 rounded-md border border-line bg-grid p-1 max-lg:flex max-lg:min-w-max" style={{ gridTemplateColumns: `repeat(${tables.length}, minmax(0, 1fr))` }}>
         {tables.map((t) => {
           const on = active(t.href, t.also), n = countOf(t);
           return (
@@ -66,7 +73,7 @@ export default function RndTabs({ counts: serverCounts, role }: { counts: Record
           );
         })}
       </div>
-      {views.length > 0 && <span className="ml-auto flex flex-none items-center gap-0.5">{views.map((t) => <HoverLink key={t.href} href={t.href} className={viewCls(active(t.href))}>{t.label}</HoverLink>)}</span>}
+      {views.length > 0 && <span className="ml-auto flex flex-none items-center gap-0.5 max-lg:hidden">{views.map((t) => <HoverLink key={t.href} href={t.href} className={viewCls(active(t.href))}>{t.label}</HoverLink>)}</span>}
     </nav>
   );
 }

@@ -8,13 +8,14 @@ import { isSystemTestCode, isTestCode } from "@/lib/tags";
 import type { WinFlags, WinRules } from "@/lib/spu-tracking";
 import { videoWinOf, type VideoWinRule } from "@/lib/video-win";
 import { loadFirstDays } from "@/lib/video-win-data";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 
 // Thống kê video theo team / bảng đẩy hàng / trạng thái tồn của video cho Dashboard.
 // Win Traffic / Win Đơn hàng / Ngôi sao (S2–S4) KHÔNG tính ở đây: quy tắc Win duy nhất nằm ở lib/spu-winflags.ts (cài đặt ở trang KPI) và dùng chung với trang Theo dõi đẩy hàng.
 // "SPU Win Traffic" của bảng team dùng quy tắc Win (đánh giá cấp SPU). "Video Win" của bảng đẩy hàng là chấm RIÊNG TỪNG VIDEO theo cài đặt Video Win ở trang KPI, dựa trên số liệu N ngày đầu kể từ NGÀY ĐĂNG của chính video (khác quy tắc Win cấp SPU).
 
 const DAY = 86_400_000;
-const vnDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
+const vnDay = (iso: string) => VN_DAY_FMT.format(new Date(iso));
 const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
 
 type Post = { id: string; viewers: number | null; channel_id: string; published_at: string; kind: string; product_codes: string[]; views: number | null; comments: number | null };

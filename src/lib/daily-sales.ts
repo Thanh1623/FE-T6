@@ -3,6 +3,9 @@ import { unstable_cache } from "next/cache";
 import { fetchAll, sb } from "@/lib/supabase/admin";
 import { TAG } from "@/lib/cache-tags";
 import { TT_NAME_PREFIX, normTikTokName } from "@/lib/tiktok/name";
+import { VN_DAY_FMT } from "@/lib/vn-date";
+import { heavyRpc } from "@/lib/db-gate";
+import { isMissingFunction, spans, splitOnTimeout } from "@/lib/read-split";
 
 // SỐ BÁN THEO NGÀY dùng chung cho mọi báo cáo (thẻ mẫu, bảng R&D, tổng quan giao mẫu, SP Win, tự chấm Win, đánh giá TMH…).
 // Nguồn: ƯU TIÊN file đơn hàng đã nhập ("Nhập số bán" → sales.imported_order_lines — do bạn kiểm soát, cập nhật tới ngày nhập) cho các ngày file phủ được;
@@ -23,7 +26,8 @@ export type SalesQuery = {
 };
 
 const DAY = 86_400_000;
-const vnDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
+const JOB_POOL = 4;   // số việc đọc theo trang chạy cùng lúc
+const vnDay = (iso: string) => VN_DAY_FMT.format(new Date(iso));
 const addDays = (d: string, n: number) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
 
 // Nguồn đơn (cột "Nguồn" của file Sapo) → mã kênh bán đã dùng ở số đồng bộ
@@ -66,6 +70,52 @@ export const invalidateImportWindow = () => { winCache = null; };
 
 const chunks = <T,>(l: T[], n: number) => { const o: T[][] = []; for (let i = 0; i < l.length; i += n) o.push(l.slice(i, i + n)); return o; };
 
+type FileSale = { code: string; date: string; source: string | null; tags: string | null; status: string | null; qty: number; revenue: number };
+type SalesTuple = [string, string, string | null, string | null, string | null, number, number];
+const SPAN_DAYS = 92;   // mỗi lệnh gọi tối đa ~3 tháng (đo 27/11/2026: gom cả 12 tháng mọi mã mất 2,4 giây khi database rảnh)
+
+// Số bán từ file trong [from, to] (ngày VN, gồm hai đầu): database gom sẵn và trả cả đoạn trong MỘT lệnh (hàm sales.order_sales_json, migration 109).
+// Đoạn nào quá giờ thì chia đôi đọc lại; vẫn lỗi → ném lỗi. Chưa chạy 109 → đọc từng dòng theo trang như cũ.
+async function loadFileSales(codes: string[] | null, from: string, to: string): Promise<FileSale[]> {
+  const start = Date.parse(`${from}T00:00:00+07:00`), end = Date.parse(`${addDays(to, 1)}T00:00:00+07:00`);
+  const run = async (a: number, b: number): Promise<SalesTuple[]> => {
+    const res = await heavyRpc(() => sb.sales().rpc("order_sales_json", { p_codes: codes, p_from: new Date(a).toISOString(), p_to: new Date(b).toISOString() }), 2, 1500);
+    if (res.error) throw res.error;
+    return res.data as SalesTuple[];
+  };
+  try {
+    const parts = spans(start, end, SPAN_DAYS), got: SalesTuple[][] = [];
+    for (let i = 0; i < parts.length; i += 3) got.push(...await Promise.all(parts.slice(i, i + 3).map(([a, b]) => splitOnTimeout(a, b, 3, run))));
+    return got.flat().map(([code, date, source, tags, status, qty, revenue]) => ({ code, date, source, tags, status, qty: Number(qty ?? 0), revenue: Number(revenue ?? 0) }));
+  } catch (e) {
+    if (!isMissingFunction(e)) throw e;
+    return loadFileLines(codes, from, to);
+  }
+}
+
+// Đường cũ (chưa chạy migration 109)
+async function loadFileLines(codes: string[] | null, from: string, to: string): Promise<FileSale[]> {
+  type L = { code: string; ordered_at: string; qty: number; price: number; status: string | null; source: string | null; tags?: string | null };
+  const read = (part: string[] | null, cols: string) => fetchAll<L>((x, y) => {
+    let sel = sb.sales().from("imported_order_lines").select(cols).gt("price", 0)
+      .gte("ordered_at", `${from}T00:00:00+07:00`).lte("ordered_at", `${to}T23:59:59+07:00`);
+    if (part) sel = sel.in("code", part);
+    return sel.order("order_id").order("sku").range(x, y) as never;
+  });
+  const parts = codes ? chunks(codes, 100) : [null], out: FileSale[] = [];
+  for (let i = 0; i < parts.length; i += JOB_POOL) {
+    await Promise.all(parts.slice(i, i + JOB_POOL).map(async (part) => {
+      // Chỉ đọc lại KHÔNG kèm tag khi đúng là thiếu cột tags (chưa chạy migration 045). Trước đây lỗi nào (kể cả quá giờ) cũng bỏ tag → số bán lọc theo Page / team bị mất mà không báo
+      const rows = await read(part, "code, ordered_at, qty, price, status, source, tags").catch((e: { message?: string }) => {
+        if (!/\btags\b.*does not exist/i.test(String(e?.message ?? ""))) throw e;
+        return read(part, "code, ordered_at, qty, price, status, source");
+      });
+      for (const l of rows) out.push({ code: l.code, date: vnDay(l.ordered_at), source: l.source, tags: l.tags ?? null, status: l.status, qty: Number(l.qty ?? 0), revenue: Number(l.price ?? 0) * Number(l.qty ?? 0) });
+    }));
+  }
+  return out;
+}
+
 // Lưu đệm 6 giờ (số bán nhập ~1 lần/ngày) DÙNG CHUNG theo đúng tham số truy vấn (hàm này là truy vấn lặp nhiều nhất vào database); bị xoá khi nhập đơn hàng / đồng bộ xong (TAG.spuData).
 // Kết quả quá 2 MB thì Next không lưu được — vẫn trả đúng, chỉ không đệm.
 const salesCached = unstable_cache(async (q: SalesQuery, day: string): Promise<SaleRow[]> => { void day; return loadDailySalesDb(q); },
@@ -98,11 +148,17 @@ async function loadDailySalesDb(q: SalesQuery): Promise<SaleRow[]> {
   const keepCh = (ch: string) => (q.channels?.length ? q.channels.includes(ch) : q.keepWarranty || ch !== "bao_hanh");
   const keepPage = (p: string) => !q.pageIds || q.pageIds.includes(p);
 
-  const jobs: Promise<void>[] = [];
+  // Danh sách việc đọc, CHƯA chạy ngay (trước đây mỗi job khởi động liền khi push).
+  // 1.049 mã → 11 nhóm × 2 nguồn = 22 job, mỗi job lại tự phân trang 6 trang song song ⇒ ~130 truy vấn bắn cùng lúc.
+  // Đo 25/11/2026: ở máy local chạy 10 giây, nhưng trên Vercel (cùng vùng với database nên dồn tới đồng thời) treo
+  // > 283 giây rồi bị cắt ở giới hạn 300 giây ⇒ số liệu mẫu đứng yên từ 21/11. Cùng lượt đó phần nạp 34.776 bài đăng
+  // (một mình, 6 trang song song) chỉ mất 11,5 giây — tức phân trang song song KHÔNG sao, bắn dồn mới chết.
+  // Nên chạy theo nhóm JOB_POOL job một lúc: vẫn nhanh nhờ mỗi truy vấn đi đúng chỉ mục (code, ordered_at) ~20ms.
+  const jobs: (() => Promise<void>)[] = [];
   // 1) Số đồng bộ Qlydonhang (daily_sales) cho các ngày ngoài khoảng file
   for (const [a, b] of syncRanges) {
     for (const part of codes ? chunks(codes, 100) : [null]) {
-      jobs.push((async () => {
+      jobs.push(async () => {
         type D = { code: string; date: string; page_id: string | null; channel: string | null; qty_sold: number; qty_returned: number; revenue?: number; returned_value?: number; cost?: number; returned_cost?: number };
         const read = (cols: string) => fetchAll<D>((x, y) => {
           let sel = sb.sales().from("daily_sales").select(cols).gte("date", a).lte("date", b);
@@ -117,37 +173,19 @@ async function loadDailySalesDb(q: SalesQuery): Promise<SaleRow[]> {
           out.push({ code: String(r.code).toUpperCase(), date: r.date, page_id: page, channel: ch, qty_sold: Number(r.qty_sold ?? 0), qty_returned: Number(r.qty_returned ?? 0), fromFile: false,
             revenue: Number(r.revenue ?? 0), returned_value: Number(r.returned_value ?? 0), cost: Number(r.cost ?? 0), returned_cost: Number(r.returned_cost ?? 0) });
         }
-      })());
+      });
     }
   }
+  for (let i = 0; i < jobs.length; i += JOB_POOL) await Promise.all(jobs.slice(i, i + JOB_POOL).map((run) => run()));
   // 2) File đơn hàng đã nhập cho các ngày trong khoảng file
   if (useFile) {
-    for (const part of codes ? chunks(codes, 100) : [null]) {
-      jobs.push((async () => {
-        const lines = await fetchAll<{ code: string; ordered_at: string; qty: number; price: number; status: string | null; source: string | null; tags: string | null }>((x, y) => {
-          let sel = sb.sales().from("imported_order_lines").select("code, ordered_at, qty, price, status, source, tags").gt("price", 0)
-            .gte("ordered_at", `${fileFrom}T00:00:00+07:00`).lte("ordered_at", `${fileTo}T23:59:59+07:00`);
-          if (part) sel = sel.in("code", part);
-          return sel.order("order_id").order("sku").range(x, y);
-        }).catch(async () => {   // chưa chạy migration 045 (cột tags): đọc không kèm tag — chưa lọc được theo Page
-          return (await fetchAll<{ code: string; ordered_at: string; qty: number; price: number; status: string | null; source: string | null }>((x, y) => {
-            let sel = sb.sales().from("imported_order_lines").select("code, ordered_at, qty, price, status, source").gt("price", 0)
-              .gte("ordered_at", `${fileFrom}T00:00:00+07:00`).lte("ordered_at", `${fileTo}T23:59:59+07:00`);
-            if (part) sel = sel.in("code", part);
-            return sel.order("order_id").order("sku").range(x, y);
-          })).map((l) => ({ ...l, tags: null }));
-        });
-        for (const l of lines) {
-          if (/hủy|huỷ/i.test(l.status ?? "")) continue;
-          const ch = channelOfSource(l.source), page = pageOfTags(l.tags);
-          if (!keepCh(ch) || !keepPage(page)) continue;
-          const qty = Number(l.qty ?? 0);
-          out.push({ code: l.code.toUpperCase(), date: vnDay(l.ordered_at), page_id: page, channel: ch, qty_sold: qty, qty_returned: 0, fromFile: true,
-            revenue: Number(l.price ?? 0) * qty, returned_value: 0, cost: 0, returned_cost: 0 });
-        }
-      })());
+    for (const l of await loadFileSales(codes, fileFrom!, fileTo!)) {
+      if (/hủy|huỷ/i.test(l.status ?? "")) continue;
+      const ch = channelOfSource(l.source), page = pageOfTags(l.tags);
+      if (!keepCh(ch) || !keepPage(page)) continue;
+      out.push({ code: l.code.toUpperCase(), date: l.date, page_id: page, channel: ch, qty_sold: l.qty, qty_returned: 0, fromFile: true,
+        revenue: l.revenue, returned_value: 0, cost: 0, returned_cost: 0 });
     }
   }
-  await Promise.all(jobs);
   return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
 }

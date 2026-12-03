@@ -9,8 +9,10 @@ import fs from "fs";
 const env = Object.fromEntries(fs.readFileSync(".env.local", "utf8").split("\n")
   .filter((l) => l.includes("=") && !l.startsWith("#")).map((l) => { const i = l.indexOf("="); return [l.slice(0, i).trim(), l.slice(i + 1).trim()]; }));
 const db = createClient(env.NEXT_PUBLIC_SUPABASE_URL, env.SUPABASE_SECRET_KEY, { auth: { persistSession: false } });
-const rnd = () => db.schema("rnd");
-const social = () => db.schema("social");
+// DB_SCHEMA (vd fbtraffic) = chế độ một schema sau migration 113; không đặt = schema cũ
+const sch = (n) => (typeof env !== "undefined" && env.DB_SCHEMA?.trim()) || process.env.DB_SCHEMA?.trim() || n;
+const rnd = () => db.schema(sch("rnd"));
+const social = () => db.schema(sch("social"));
 const must = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
 const DAY = 86_400_000, HOUR = 3_600_000;
 const ago = (d) => new Date(Date.now() - d * DAY).toISOString();
@@ -23,7 +25,7 @@ async function clean() {
   const prods = must(await rnd().from("products").select("id, code").like("description", "[MOCK-SP]%"));
   const ids = prods.map((p) => p.id), codes = prods.map((p) => p.code).filter(Boolean);
   if (ids.length) must(await rnd().from("handoffs").delete().in("product_id", ids));   // cascade: handoff_events
-  must(await db.schema("sales").from("daily_sales").delete().like("code", "ZZ91%"));   // số bán mock
+  must(await db.schema(sch("sales")).from("daily_sales").delete().like("code", "ZZ91%"));   // số bán mock
   must(await social().from("posts").delete().like("id", `${POST_PREFIX}%`));
   must(await social().from("channels").delete().like("id", `${CH_PREFIX}%`));
   if (codes.length) {
@@ -37,10 +39,10 @@ console.log(`Đã xoá ${await clean()} mẫu mock cũ (kèm phiếu, kênh, vid
 if (process.argv.includes("--clean")) process.exit(0);
 
 // ---------- Người, team ----------
-const people = must(await db.schema("core").from("profiles").select("id, full_name, role, team_id"));
+const people = must(await db.schema(sch("core")).from("profiles").select("id, full_name, role, team_id"));
 const admin = people.find((p) => p.role === "admin") ?? people[0];
 const rndUser = people.find((p) => p.role === "rnd") ?? admin;
-const teams = must(await db.schema("core").from("teams").select("id, name").eq("is_active", true).order("name"));
+const teams = must(await db.schema(sch("core")).from("teams").select("id, name").eq("is_active", true).order("name"));
 // Team yêu cầu (R&D) = "PT Sản Phẩm": tài khoản Quản lý không thuộc team nào nên KHÔNG suy ra từ người dùng
 const ownTeam = teams.find((t) => /sản phẩm/i.test(t.name)) ?? teams[0];
 const others = teams.filter((t) => t.id !== ownTeam.id);
@@ -143,7 +145,7 @@ for (const [i, row] of PLAN.entries()) {
       if (day.getTime() > Date.now()) break;
       rows.push({ code, date: day.toISOString().slice(0, 10), page_id: chOf(team), channel: "facebook", qty_sold: base + ((i + d) % 4), qty_returned: d === 3 && nVideos ? 1 : 0, revenue: 990000 * (base + 1) });
     }
-    if (rows.length) must(await db.schema("sales").from("daily_sales").insert(rows));
+    if (rows.length) must(await db.schema(sch("sales")).from("daily_sales").insert(rows));
   }
   console.log(`${tab.padEnd(10)} ${code} ${name}${team ? ` → ${team.name}` : ""}${nVideos ? ` · ${nVideos} video` : ""}`);
 }

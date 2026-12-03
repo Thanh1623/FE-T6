@@ -1,6 +1,7 @@
 import "server-only";
 import { sb, supabaseOrders } from "@/lib/supabase/admin";
 import { TT_NAME_PREFIX, normTikTokName } from "@/lib/tiktok/name";
+import { invalidateSpuRows } from "@/lib/spu-data";
 
 // Tag thủ công của team: dán tag Sapo của đơn hàng để số bán của đơn mang tag đó tính cho team.
 // Cách hoạt động: mỗi tag thành 1 "kênh" trong social.channels (không token, không đồng bộ lượt xem) gán cho team, với id đúng bằng
@@ -81,5 +82,6 @@ export async function saveTagChannels(channels: TagChannel[], teamId: string) {
       : await sb.social().from("channels").insert({ id: c.id, platform: c.platform, name: c.name, username: c.username, team_id: teamId, is_active: true });
     if (error) errors.push(`${c.name}: ${error.message}`); else added.push(c.name);
   }
+  if (added.length) invalidateSpuRows();   // Page đổi team → số QLHH / SPU (đơn kênh Ads bị loại theo team ADS) phải tính lại: xoá bộ đệm + dựng lại bảng đơn (migration 111)
   return { added, errors };
 }

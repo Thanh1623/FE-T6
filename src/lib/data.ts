@@ -4,6 +4,7 @@ import { loadDailySales } from "@/lib/daily-sales";
 import { unstable_cache } from "next/cache";
 import { fetchAll, sb } from "@/lib/supabase/admin";
 import { TAG } from "@/lib/cache-tags";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 
 const DAY_MS = 86_400_000;
 
@@ -11,7 +12,7 @@ const DAY_MS = 86_400_000;
 
 // Ngày hôm nay theo giờ VN, dạng YYYY-MM-DD
 export function todayVN() {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+  return VN_DAY_FMT.format(new Date());
 }
 
 export function addDays(date: string, n: number) {

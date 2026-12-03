@@ -159,8 +159,13 @@ export async function summaryNeedsRefresh(): Promise<{ yes: boolean; reason: str
     const { data: meta } = await sb.sales().from("spu_summary_meta").select("refreshed_at").limit(1).maybeSingle();
     if (!meta?.refreshed_at) return { yes: true, reason: "chưa làm mới lần nào" };
     if (await postsChangedSinceSummary()) return { yes: true, reason: "bài gắn mã đã đổi kể từ lần làm mới" };
-    const { data: runs } = await sb.core().from("sync_runs").select("job").in("job", ["catalog", "sales", "retag", "videos_api"]).eq("status", "success").gt("finished_at", meta.refreshed_at as string).limit(1);
+    const { data: runs } = await sb.core().from("sync_runs").select("job").in("job", ["catalog", "retag", "videos_api"]).eq("status", "success").gt("finished_at", meta.refreshed_at as string).limit(1);
     if (runs?.length) return { yes: true, reason: `bước đồng bộ "${runs[0].job}" xong sau lần làm mới` };
+    // NHẬP FILE số bán không ghi sync_runs nên bốn bước trên không thấy → phải so trực tiếp với lần nhập gần nhất.
+    // 25/11/2026: nhập file lúc 09:11, bảng tổng hợp dừng ở 09:07 → cột "Bán 7N" thiếu 2 ngày trong khi cờ Win Đơn hàng
+    // (tính trực tiếp, luôn mới) vẫn đủ → 3 mã hiện Win Đơn hàng mà cột bán nhìn như chưa đạt.
+    const { data: imp } = await sb.sales().from("imported_order_lines").select("updated_at").gt("updated_at", meta.refreshed_at as string).limit(1);
+    if (imp?.length) return { yes: true, reason: "đã nhập file số bán sau lần làm mới" };
     return { yes: false, reason: "chưa có gì đổi kể từ lần làm mới" };
   } catch { return { yes: true, reason: "không kiểm tra được nên làm mới cho chắc" }; }
 }
@@ -195,5 +200,5 @@ export function scheduleSpuSummaryRefresh() {
       } while (again);
     } finally { running = false; }
   };
-  try { after(run); } catch { void run().catch((e) => console.error("làm mới bảng tổng hợp SPU lỗi:", e)); }   // ngoài Next/Nest request: không để promise treo
+  try { after(run); } catch { void run(); }   // ngoài ngữ cảnh yêu cầu (script, một số đường đồng bộ) thì chạy thẳng
 }

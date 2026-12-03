@@ -1,8 +1,9 @@
 import "server-only";
 import { sb } from "@/lib/supabase/admin";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 
 const DAY_MS = 86_400_000;
-const vnDay = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(ms));
+const vnDay = (ms: number) => VN_DAY_FMT.format(new Date(ms));
 
 type SnapPost = { id: string; published_at: string; views: number; reactions: number; viewers?: number; clicks?: number; comments?: number | null };
 

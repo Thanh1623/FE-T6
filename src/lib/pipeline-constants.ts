@@ -1,4 +1,5 @@
 import type { Opt } from "@/lib/rnd-options";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 // Quy trình R&D — hằng số dùng chung server + client (không "server-only")
 // stage = MỐC ĐÃ ĐẠT (P0–P6 theo sheet quy trình R&D); mẫu bị dừng giữ nguyên mốc, đánh dấu killed_at.
 
@@ -40,7 +41,7 @@ export const stageIndex = (s: Stage) => STAGES.indexOf(s);
 // Mẫu thuộc quy trình chỉ tính bài đăng từ ngày sưu tầm (giờ VN): SPU dùng lại (mẫu cũ test lại)
 // không kéo video cũ vào cửa sổ test. Mẫu tự động (stage null) → null = mọi bài.
 export const trafficFrom = (p: { stage?: string | null; created_at?: string | null }) =>
-  p.stage && p.created_at ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(p.created_at)) : null;
+  p.stage && p.created_at ? VN_DAY_FMT.format(new Date(p.created_at)) : null;
 
 export const APPROVAL_LABELS = { draft: "Nháp", pending: "Chờ duyệt", approved: "Đã duyệt", rejected: "Không duyệt" } as const;
 export type Approval = keyof typeof APPROVAL_LABELS;

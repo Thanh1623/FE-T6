@@ -7,6 +7,7 @@ import { getTeams } from "@/lib/pipeline";
 import { loadChannelMarkets, marketForSql, type Market } from "@/lib/channel-market";
 import { loadFirstDays } from "@/lib/video-win-data";
 import { STATUS_FILTERS, actionOf, saleFlags, viewOf, type Flags, type Group, type SpuRow, type SpuRules, type SpuVid, type StatusFilter, type View, type WinFlags } from "@/lib/spu-tracking";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 
 // TRUY VẤN DANH SÁCH SPU cho trang Theo dõi đẩy hàng — xem docs/KIEN-TRUC-TONG-HOP-SPU.md (đọc trước khi sửa).
 // Hai đường cho CÙNG một kết quả:
@@ -153,7 +154,7 @@ export async function loadSpuVids(code: string, today: string, marketSel: Market
       .gte("published_at", `${new Date(Date.parse(today) - 400 * 86_400_000).toISOString().slice(0, 10)}T00:00:00+07:00`).order("published_at", { ascending: false }).limit(5000),
   ]);
   const chan = new Map(accounts.map((a) => [a.id, a])), teamName = new Map(teams.map((t) => [t.id, t.name]));
-  const vnDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
+  const vnDay = (iso: string) => VN_DAY_FMT.format(new Date(iso));
   const PLATFORM: Record<string, "FB" | "IG" | "TT"> = { facebook: "FB", instagram: "IG", tiktok: "TT" };
   const out: SpuVid[] = [];
   for (const p of data ?? []) {

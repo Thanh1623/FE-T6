@@ -1,5 +1,6 @@
 import "server-only";
 import { sb } from "@/lib/supabase/admin";
+import { inChunks } from "@/lib/paging";
 import { profileNames } from "@/lib/session";
 import type { KpiRule, SalesScope, TestResult } from "@/lib/kpi-constants";
 
@@ -60,16 +61,9 @@ export async function listSessions(productId: string) {
 // Phiên gần nhất của mỗi mẫu (đang chạy hoặc đã kết thúc) — cho thẻ danh sách
 export async function latestSessions(productIds: string[]) {
   if (!productIds.length) return {} as Record<string, Session>;
-  // ponytail: PostgREST .in() URL vỡ ~1000 uuid (Bad Request). Ceiling: 200/lần; fetchAll nếu >1000 session/sản phẩm.
-  const rows: SessionRaw[] = [];
-  for (let i = 0; i < productIds.length; i += 200) {
-    const chunk = productIds.slice(i, i + 200);
-    const { data, error } = await sb.rnd().from("test_sessions").select("*, decisions(result, decided_at)")
-      .in("product_id", chunk).order("created_at", { ascending: false });
-    if (error) throw error;
-    rows.push(...((data ?? []) as SessionRaw[]));
-  }
-  rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  // Theo nhóm (xem inChunks): mỗi mẫu nằm trọn trong một nhóm nên thứ tự mới nhất → cũ nhất của riêng nó vẫn giữ nguyên
+  const rows = await inChunks<SessionRaw>(productIds, (c) => sb.rnd().from("test_sessions").select("*, decisions(result, decided_at)")
+    .in("product_id", c).order("created_at", { ascending: false }));
   const out: Record<string, Session> = {};
   for (const s of rows.map(withResult)) out[s.product_id] ??= s;
   return out;

@@ -5,6 +5,7 @@ import { DEFAULT_RULES, parseTags, type HashtagRules } from "@/lib/tags";
 import { PAGE_DAILY_COLUMNS, POST_COLUMNS, type DailyColumn, type PostColumn } from "@/lib/meta/metrics";
 import { kindOf } from "@/lib/platforms";
 import { fetchAll, fetchAllByKey, sb, supabaseOrders } from "@/lib/supabase/admin";
+import { retryOnBusy } from "@/lib/paging";
 import { apiFreshFacebook } from "@/lib/sync/api-videos";
 import { evaluateAll } from "@/lib/eval/engine";
 import { TOKEN_LABELS, metaTokens, type TokenSource } from "@/lib/meta/token";
@@ -12,10 +13,9 @@ import { TAG, bust, bustSoft } from "@/lib/cache-tags";
 import { pingRnd } from "@/lib/rnd-ping";
 import { logSystem, type Actor } from "@/lib/system-log";
 import { refreshProductMetrics } from "@/lib/rnd-metrics";
-import { fetchApiCatalog, fetchApiSales, salesApiEnabled } from "@/lib/sales-api";
+import { fetchApiCatalog, salesApiEnabled } from "@/lib/sales-api";
 import { activeTikTok, syncTikTokChannel } from "@/lib/sync/tiktok";
 import { activeYouTube, syncYouTubeChannel } from "@/lib/sync/youtube";
-import { TT_NAME_PREFIX, normTikTokName } from "@/lib/tiktok/name";
 import { pruneSnapshots, snapshotPosts } from "@/lib/sync/snapshots";
 
 const DAY_MS = 86_400_000;
@@ -344,83 +344,6 @@ async function withRetry<T extends { error: { message?: string } | null }>(run: 
   }
 }
 
-// Ưu tiên hàm 005 (1 lần tính, trả mảng jsonb; khoảng dài chia theo 90 ngày). Chưa chạy migration 005 → dùng cách cũ phân trang 1000 dòng.
-async function fetchSalesRows<T>(since: string): Promise<T[]> {
-  const out: T[] = [];
-  const today = isoDate(new Date());
-  for (let from = since; from <= today; ) {
-    const next = isoDate(new Date(Date.parse(from) + 90 * DAY_MS));
-    const last = next > today;
-    // Ưu tiên hàm chỉ-số-lượng (supabase/qlydonhang/007); chưa chạy 007 → dùng hàm cũ (bỏ qua cột tiền)
-    if (salesApiEnabled()) {   // REST API (SALES_API_URL) thay cho RPC Qlydonhang
-      out.push(...(await fetchApiSales(from, last ? null : next) as unknown as T[]));
-      if (last) break;
-      from = next;
-      continue;
-    }
-    const call = (fn: string) => withRetry(() => supabaseOrders().rpc(fn, { p_since: from, p_until: last ? null : next }));
-    const missingFn = (e: { code?: string; message?: string } | null) => !!e && /PGRST202|Could not find the function/i.test(`${e.code ?? ""} ${e.message ?? ""}`);
-    let { data, error } = await call("fb_product_daily_qty_json");
-    if (missingFn(error)) ({ data, error } = await call("fb_product_daily_sales_json"));
-    if (error) {
-      if (/PGRST202|Could not find the function/i.test(`${(error as { code?: string }).code ?? ""} ${error.message ?? ""}`)) return fetchSalesRowsPaged<T>(since);
-      throw error;
-    }
-    out.push(...((data as T[] | null) ?? []));
-    if (last) break;
-    from = next;
-  }
-  return out;
-}
-
-async function fetchSalesRowsPaged<T>(since: string): Promise<T[]> {
-  const all: T[] = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await withRetry(() => supabaseOrders()
-      .rpc("fb_product_daily_sales", { p_since: since })
-      .order("sale_date").order("product_code").order("page_id").order("channel")
-      .range(from, from + 999));
-    if (error) throw error;
-    all.push(...(data as T[]));
-    if (data.length < 1000) break;
-  }
-  return all;
-}
-
-async function syncSales(days: number) {
-  const since = isoDate(new Date(Date.now() - days * DAY_MS));
-  type Row = {
-    sale_date: string; product_code: string; page_id: string; channel: string; qty_sold: number; qty_returned: number;
-  };
-  const all = await fetchSalesRows<Row>(since);
-
-  // Đơn của tài khoản TikTok (tag tiktok_business_<tên>) → ghép với kênh TikTok cùng TÊN HIỂN THỊ để có số bán theo kênh
-  const { data: ttChannels } = await sb.social().from("channels").select("id, name").eq("platform", "tiktok").eq("is_active", true);
-  const ttByName = new Map((ttChannels ?? []).map((c) => [normTikTokName(c.name as string), c.id as string]));
-  const matched = new Map<string, string>();   // 'ttn:<tên>' → ID kênh
-  const resolvePage = (pid: string) => {
-    if (!pid.startsWith(TT_NAME_PREFIX)) return pid;
-    const id = ttByName.get(pid.slice(TT_NAME_PREFIX.length));
-    if (id) matched.set(pid, id);
-    return id ?? pid;
-  };
-  const rows = all.map((r) => ({
-    code: r.product_code, date: r.sale_date, page_id: resolvePage(r.page_id ?? ""), channel: r.channel ?? "khac",
-    qty_sold: r.qty_sold, qty_returned: r.qty_returned,
-  }));
-  // Dòng cũ còn mang khoá 'ttn:<tên>': ngày cũ hơn kỳ đồng bộ → đổi sang ID kênh; ngày trong kỳ → xoá (bản ghi mới sắp ghi thay thế, tránh tính 2 lần)
-  for (const [key, id] of matched) {
-    await sb.sales().from("daily_sales").update({ page_id: id }).eq("page_id", key).lt("date", since);   // lỗi trùng khoá (hiếm) được bỏ qua
-    const { error } = await sb.sales().from("daily_sales").delete().eq("page_id", key).gte("date", since);
-    if (error) throw error;
-  }
-  for (let i = 0; i < rows.length; i += 1000) {
-    const { error } = await sb.sales().from("daily_sales").upsert(rows.slice(i, i + 1000));
-    if (error) throw error;
-  }
-  return rows.length;
-}
-
 async function syncCatalog() {
   type Row = { product_code: string; name: string; image_url: string | null; base_masp: string; first_seen_at?: string | null };
   const all: Row[] = salesApiEnabled() ? await fetchApiCatalog() : [];
@@ -565,7 +488,7 @@ async function syncAllRun({ days = 3, postDays = 30, budgetMs = 190_000, concurr
   };
 
   // Quyết định có chạy phần "nặng" (số bán, hashtag, đánh giá) lần này không
-  const lastHeavy = await sb.core().from("sync_runs").select("finished_at").eq("job", "evaluate").eq("status", "success")
+  const lastHeavy = await sb.core().from("sync_runs").select("finished_at").eq("job", "retag").eq("status", "success")
     .order("finished_at", { ascending: false }).limit(1).maybeSingle();
   const lastHeavyAt = lastHeavy.data?.finished_at ? Date.parse(lastHeavy.data.finished_at) : 0;
   const runHeavy = heavy === true || (heavy === "auto" && Date.now() - lastHeavyAt > heavyEveryMin * 60_000);
@@ -670,27 +593,18 @@ async function syncAllRun({ days = 3, postDays = 30, budgetMs = 190_000, concurr
   if (process.env.ORDERS_SUPABASE_URL) {
     // Danh mục trước số bán / tách hashtag (mã SP được nhận diện theo danh mục)
     await step("catalog", "Danh mục sản phẩm", async () => `${await syncCatalog()} mã sản phẩm`, null, false);
-    await step("sales", "Số bán (Qlydonhang)", async () => {
-      const { count } = await sb.sales().from("daily_sales").select("*", { count: "exact", head: true });
-      // DB trống → 1 năm; còn lại lùi ≥ 30 ngày vì đơn cũ có thể huỷ/hoàn muộn
-      return `${await syncSales(count ? Math.max(days, 30) : 365)} dòng số bán`;
-    });
+    // Bước "Số bán (Qlydonhang)" đã BỎ (25/11/2026): nguồn không còn dữ liệu — luôn trả 0 dòng, daily_sales dừng ở 15/10/2026. Số bán lấy từ FILE đơn hàng nhập tay (sales.imported_order_lines).
   }
 
   await step("retag", "Tách hashtag", async () => `${await retagPosts()} bài cập nhật nhãn`, null, false);
-  // Bài cũ gắn mã: làm mới + chụp ảnh trước khi chấm điểm (chừa ~45 giây cho bước chấm, giới hạn ~70 giây cho bước này)
+  // Bài cũ gắn mã: làm mới + chụp ảnh (chấm điểm đã tách sang cron riêng nên có thể dùng tới ~70 giây)
   await step("old_posts", "Làm mới bài cũ gắn mã", async () => {
-    const budget = Math.min(70_000, 285_000 - (Date.now() - startedMs) - 45_000);
+    const budget = Math.min(70_000, 285_000 - (Date.now() - startedMs) - 20_000);
     if (budget < 8_000) return "bỏ qua (hết thời gian) — làm ở lần sau";
     return refreshCodedPosts({ maxPosts: 600, budgetMs: budget, olderThanDays: postDays, staleHours: 20 });
   }, null, false);
-  await step("evaluate", "Đánh giá tự động", async () => {
-    const r = await evaluateAll();
-    return `${r.evaluated} mã được đánh giá${r.created ? `, tự tạo ${r.created} mẫu` : ""}`;
-  });
-  await step("metrics", "Kéo số liệu mẫu R&D", refreshProductMetrics);
-  // Phần nặng đã đổi danh mục / số bán / kết quả đánh giá → xoá bộ đệm chung và làm mới bảng tổng hợp SPU một lần
-  bustSoft(TAG.spuData);
+  // evaluate + metrics (~3 phút) KHÔNG chạy ở đây nữa: tách thành cron riêng /api/cron/evaluate (syncEvaluate) để có đủ 300 giây — xem workflow evaluate.yml
+  bustSoft(TAG.spuData);   // danh mục / số bán vừa đổi → làm mới bảng tổng hợp SPU một lần (cron evaluate sẽ làm thêm lần nữa sau khi chấm xong)
   void import("@/lib/spu-summary").then((m) => m.scheduleSpuSummaryRefresh()).catch(() => {});
 
   // Dọn nhật ký cũ hơn 90 ngày
@@ -698,4 +612,64 @@ async function syncAllRun({ days = 3, postDays = 30, budgetMs = 190_000, concurr
   await pruneSnapshots();
   pingRnd();   // số liệu video / số bán / đánh giá vừa đổi → bảng R&D đang mở tự tải lại
   return results;
+}
+
+// Chấm điểm tự động + kéo số liệu mẫu R&D: chạy RIÊNG (cron /api/cron/evaluate) vì tốn ~3 phút (evaluate ~140 giây + metrics ~40 giây);
+// khi nằm cuối lượt đồng bộ, cả lượt vượt giới hạn 300 giây của hàm và bị cắt (21/11–23/11/2026 số liệu mẫu đứng yên).
+const EVAL_LOCK = "evaluate_lock", EVAL_LOCK_TTL_MS = 6 * 60_000;
+export async function syncEvaluate({ minAgeMin = 0, only }: { minAgeMin?: number; only?: "evaluate" | "metrics" } = {}) {
+  if (minAgeMin > 0 && only !== "metrics") {   // vừa chấm xong gần đây thì bỏ qua (lô đồng bộ cuối + lịch dự phòng cùng gọi, tránh chấm 2 lần)
+    const { data: last } = await sb.core().from("sync_runs").select("finished_at").eq("job", "evaluate").eq("status", "success").order("finished_at", { ascending: false }).limit(1).maybeSingle();
+    const at = last?.finished_at ? Date.parse(last.finished_at as string) : 0;
+    if (at && Date.now() - at < minAgeMin * 60_000) return [{ account: "Đánh giá", ok: true, message: `Bỏ qua — vừa chấm cách đây ${Math.round((Date.now() - at) / 60_000)} phút` }];
+  }
+  const { data: cur } = await sb.core().from("settings").select("value").eq("key", EVAL_LOCK).maybeSingle();
+  const at = Number((cur?.value as { at?: number } | null)?.at ?? 0);
+  if (at && Date.now() - at < EVAL_LOCK_TTL_MS) return [{ account: "Đánh giá", ok: false, message: "Đang có một lần chấm khác chạy" }];
+  await sb.core().from("settings").upsert({ key: EVAL_LOCK, value: { at: Date.now(), step: only ?? "all" } });
+  const results: { account: string; ok: boolean; message: string }[] = [];
+  // Dấu vết tiến độ (core.settings.evaluate_progress): nếu hàm bị cắt giữa chừng thì biết nó dừng ở bước nào, sau bao lâu
+  const t0 = Date.now();
+  // Giữ CẢ dòng thời gian (không ghi đè) để một lần chạy bị cắt vẫn cho biết từng giai đoạn tốn bao nhiêu giây.
+  const timeline: string[] = [];
+  const mark = (step: string) => {
+    timeline.push(`${((Date.now() - t0) / 1000).toFixed(1)}s ${step}`);
+    return sb.core().from("settings").upsert({ key: "evaluate_progress", value: { step, at: new Date().toISOString(), since_ms: Date.now() - t0, timeline } });
+  };
+  const step = async (job: string, label: string, fn: () => Promise<string>) => {
+    const startedAt = new Date();
+    await mark(`${job}:start`);
+    try {
+      // Database đang bận (đang làm mới bảng tổng hợp, nhiều người mở trang, vừa deploy nên bộ đệm trống) → chờ 30 giây rồi chạy lại cả bước MỘT lần.
+      // Chỉ chạy lại khi bước đầu hỏng trong 150 giây đầu, để lượt hai còn kịp xong trong giới hạn 300 giây. Cả hai bước chạy lại được (ghi đè theo khoá).
+      let retried = "";
+      const msg = await retryOnBusy(fn, {
+        waitMs: 30_000, canRetry: () => Date.now() - t0 < 150_000,
+        onRetry: (e) => { retried = ` (chạy lại sau lỗi: ${errMsg(e)})`; return mark(`${job}:retry`); },
+      });
+      await log(job, null, "success", msg + retried, startedAt); results.push({ account: label, ok: true, message: msg + retried });
+    }
+    catch (e) { await log(job, null, "error", errMsg(e), startedAt); results.push({ account: label, ok: false, message: errMsg(e) }); }
+    await mark(`${job}:done`);
+  };
+  // Nhịp tim 5 giây (core.settings.evaluate_heartbeat): bộ nhớ + bước hiện tại. Dừng ghi = tiến trình bị giết (và RSS cuối cho biết có phải hết bộ nhớ);
+  // vẫn ghi mà bước không đổi = đang chạy chậm / treo. Thêm 25/11/2026 vì cron evaluate trên Vercel chết ở những điểm khác nhau, chưa rõ nguyên nhân.
+  let beat = 0;
+  const heartbeat = setInterval(() => {
+    const m = process.memoryUsage();
+    void Promise.resolve(sb.core().from("settings").upsert({ key: "evaluate_heartbeat", value: { n: ++beat, at: new Date().toISOString(), elapsed_s: Math.round((Date.now() - t0) / 1000), rss_mb: Math.round(m.rss / 1048576), heap_mb: Math.round(m.heapUsed / 1048576), step: timeline[timeline.length - 1] ?? null, only: only ?? "all" } })).then(() => undefined, () => undefined);
+  }, 5000);
+  try {
+    if (only !== "metrics") await step("evaluate", "Đánh giá tự động", async () => {
+      const r = await evaluateAll((st) => mark(`evaluate:${st}`));
+      return `${r.evaluated} mã được đánh giá${r.created ? `, tự tạo ${r.created} mẫu` : ""}`;
+    });
+    if (only !== "evaluate") await step("metrics", "Kéo số liệu mẫu R&D", refreshProductMetrics);
+    if (only !== "evaluate") {
+      bustSoft(TAG.spuData);
+      void import("@/lib/spu-summary").then((m) => m.scheduleSpuSummaryRefresh()).catch(() => {});
+      pingRnd();
+    }
+    return results;
+  } finally { clearInterval(heartbeat); await sb.core().from("settings").delete().eq("key", EVAL_LOCK); }
 }

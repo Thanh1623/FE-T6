@@ -1,8 +1,8 @@
 import { NextResponse, after } from "next/server";
-import { cronOnWorker, isAuthorized } from "@/lib/sync/auth";
+import { isAuthorized } from "@/lib/sync/auth";
 import { checkSpuSummary, refreshSpuSummary, summaryNeedsRefresh } from "@/lib/spu-summary";
 import { checkSpuParity } from "@/lib/spu-parity";
-import { checkVideoDaily, refreshVideoDaily } from "@/lib/video-daily";
+import { checkVideoDaily, refreshVideoDaily, rebuildVideoViews } from "@/lib/video-daily";
 import { refreshTeamLines } from "@/lib/team-lines";
 
 export const maxDuration = 300;
@@ -16,7 +16,6 @@ export const maxDuration = 300;
 // GET /api/cron/spu-summary?video=inc  → nạp tăng dần bảng video SQL (video=full: dựng lại cả 360 ngày, lần đầu / bản dựng đêm)
 export async function GET(req: Request) {
   if (!isAuthorized(req)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (cronOnWorker()) return NextResponse.json({ error: "moved" }, { status: 410 });
   const params = new URL(req.url).searchParams;
   if (params.get("check") === "1") return NextResponse.json(await checkSpuSummary());
   if (params.get("check") === "2") return NextResponse.json(await checkSpuParity());
@@ -25,7 +24,7 @@ export async function GET(req: Request) {
   if (params.get("video") === "inc" || params.get("video") === "full") return NextResponse.json(await refreshVideoDaily({ full: params.get("video") === "full" }));
   if (params.get("ifchanged") === "1") {
     const need = await summaryNeedsRefresh();
-    if (!need.yes) return NextResponse.json({ skipped: true, reason: need.reason });
+    if (!need.yes) return NextResponse.json({ skipped: true, reason: need.reason, views: await rebuildVideoViews() });   // bảng tổng hợp mới nhưng bảng view theo ngày có thể cũ (xem rebuildVideoViews)
     console.log("[spu-summary] chốt sau đồng bộ — làm mới vì:", need.reason);
   }
   if (params.get("wait") === "1") return NextResponse.json(await refreshSpuSummary());

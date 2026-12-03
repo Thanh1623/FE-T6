@@ -8,7 +8,6 @@ import { PRODUCT_GROUPS } from "@/lib/pipeline-constants";
 import { signImages, signThumbs } from "@/lib/rnd";
 import { canSeeScore, loadCards, loadScoreCfg } from "@/lib/rnd-score";
 import { combine, spreadIds, verdictOf, type Card, type ScoreCfg, type Scores, type Verdict } from "@/lib/rnd-score-calc";
-import { viaNest } from "@/lib/nest";
 
 // Chấm điểm mẫu sưu tầm (thiết kế: src/lib/rnd-score-calc.ts). Ai có quyền xem bảng Sưu tầm đều chấm được; chấm mù — chỉ thấy điểm người khác sau khi đã chấm.
 export type ScoreView = {
@@ -36,7 +35,7 @@ async function product(id: string) {
 }
 
 export async function getScoreView(productId: string) {
-  return viaNest("SCORE", "getScoreView", [productId], () => attempt(async (): Promise<ScoreView> => {
+  return attempt(async (): Promise<ScoreView> => {
     const user = await requireActionUser();
     const [p, cfg, cards] = await Promise.all([product(productId), loadScoreCfg(), loadCards([productId])]);
     if (!cards) throw new Error("Chưa chạy migration 065 (bảng chấm điểm) trong Supabase");
@@ -59,11 +58,11 @@ export async function getScoreView(productId: string) {
       mine: cards.find((c) => c.scorer_id === user.id) ?? null,
       combined: all ? { ...all, spread: spreadIds(cards, cfg) } : null,
     };
-  }));
+  });
 }
 
 export async function saveScore(productId: string, scores: Scores, note: string, fatal: boolean) {
-  return viaNest("SCORE", "saveScore", [productId, scores, note, fatal], () => attempt(async () => {
+  return attempt(async () => {
     const user = await requireActionUser();
     const [p, cfg] = await Promise.all([product(productId), loadScoreCfg()]);
     if (p.stage !== "p0" || p.approval === "approved" || p.approval === "rejected" || p.killed_at) throw new Error("Mẫu đã duyệt / từ chối / dừng — không chấm điểm nữa");
@@ -82,5 +81,5 @@ export async function saveScore(productId: string, scores: Scores, note: string,
     if (error) throw new Error(error.message);
     await logEvent(productId, user.id, "scored");   // KHÔNG ghi điểm vào nhật ký (nhật ký ai cũng xem — chấm mù)
     revalidateRnd(productId);
-  }));
+  });
 }

@@ -11,6 +11,7 @@ import { addDays, daysBetween, todayVN } from "@/lib/data";
 
 export type OrderStats = {
   orders: number; qty: number; delivered_qty: number; cancelled: number; delivered_orders: number; avg_days: number | null;
+  moved_qty?: number; moved_orders?: number;   // chưa có ngày giao nhưng đã ở khâu giao hàng / hoàn (migration 110; chưa chạy thì không có)
   st: { done: number; running: number; booked: number; archived: number };
   daily: { d: string; q: number; o?: number; c?: number }[];   // o: số đơn, c: số đơn huỷ trong ngày (migration 075)   // o, dl, c, av: migration 075 (đơn, đã giao khách, huỷ, ngày giao TB)
   staff: { name: string; orders: number; qty: number; delivered_orders: number; cancelled: number }[];
@@ -36,9 +37,9 @@ export type SpuStats = {
 export type TestStats = { codes: number; win: number; win_traffic: number; fail: number; testing: number; videos: number; views: number; list: { code: string; result: string | null }[] };
 
 // Danh sách mới (migration 071)
-export type LineStatus = "d" | "c" | "t" | "m" | "r";   // đã giao · còn hàng chưa giao · thiếu hàng · đang chế tác · đã hoàn hàng (migration 087)
+export type LineStatus = "d" | "c" | "t" | "m" | "p" | "l" | "g" | "w" | "r";   // đã giao · còn hàng chưa giao · thiếu hàng · đang chế tác · chờ lấy hàng · đã lấy hàng · đang giao · chờ giao lại · đã / đang hoàn (migration 087, 110)
 export type OrderLine = [od: string, orderId: string, code: string, sku: string, name: string, qty: number, status: LineStatus, days: number, ret?: "" | "i" | "p" | "f"];
-export type SpuRow = [code: string, name: string, sold: number, delivered: number, videos: number, stock: number, sold30: number | null];
+export type SpuRow = [code: string, name: string, sold: number, delivered: number, videos: number, stock: number, sold30: number | null, moved?: number];
 export type TopRow = { code: string; name: string; q: number; stock: number; incoming: number; sold30: number; image: string | null; result: string | null; has_video: boolean };
 export type WinRowRaw = [code: string, name: string, result: string, sold: number, videos: number, views: number, age: string];   // result = kết quả đánh giá CÔNG TY
 // Hàng bảng SPU win: thêm kết quả "Win của team" (lib/team-win.ts); chuỗi rỗng khi chưa tính được thì dùng kết quả công ty
@@ -51,15 +52,16 @@ export type MediaStats = {
 export class MigrationMissing extends Error {}
 
 async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
-  const { data, error } = await heavyRpc(async () => sb.sales().rpc(fn, args));   // xếp hàng ≤ 3 + thử lại khi 57014
+  // Xếp hàng ≤ 3 hàm nặng cùng lúc + thử lại tối đa 2 lần khi database bận cắt truy vấn (mã 57014): trang gọi ~17 hàm, chỉ cần MỘT hàm quá giờ là hỏng cả trang (27/11/2026)
+  const { data, error } = await heavyRpc(() => sb.sales().rpc(fn, args), 2, 2000);
   if (error) {
     if ((error as { code?: string }).code === "PGRST202" || /could not find the function/i.test(error.message)) throw new MigrationMissing("Chưa chạy đủ migration 067 đến 072 (hàm sales.tr_*).");
-    throw new Error(error.message || `RPC ${fn} failed`);
+    throw error;
   }
   return data as T;
 }
 // Đổi CACHE_V mỗi khi migration đổi KẾT QUẢ của một hàm tr_* (nếu không, trang vẫn trả số cũ trong cache tới 6 giờ / tới lần đồng bộ kế tiếp)
-const CACHE_V = "v087";
+const CACHE_V = "v110";
 const cached = <T>(key: string, fn: () => Promise<T>) => unstable_cache(fn, ["team-report", CACHE_V, key], { tags: [TAG.spuData], revalidate: 21_600 })();
 
 export const loadOrders = (team: string, from: string, to: string) => cached<OrderStats>(`orders|${team}|${from}|${to}`, () => rpc("tr_orders", { p_team: team, p_from: from, p_to: to }));
@@ -67,6 +69,17 @@ export const loadOrders = (team: string, from: string, to: string) => cached<Ord
 export const loadCurrent = (team: string, from: string) => cached<CurrentStats>(`current|${team}|${from}`, () => rpc("tr_current", { p_team: team, p_from: from }));
 export const loadMix = (team: string, from: string, to: string) => cached<MixStats>(`mix|${team}|${from}|${to}`, () => rpc("tr_mix", { p_team: team, p_from: from, p_to: to }));
 export const loadSpu = (team: string, from: string, to: string) => cached<SpuStats>(`spu|${team}|${from}|${to}`, () => rpc("tr_spu", { p_team: team, p_from: from, p_to: to }));
+// Tên sale (nhân viên phụ trách) của từng đơn — lấy thẳng từ file đơn hàng đã nhập (cột Nhân viên). Đơn không có trong file / chưa ghi tên → không có khoá.
+export const loadOrderStaff = (team: string, from: string, to: string, orderIds: string[]) => cached<Record<string, string>>(`ostaff|${team}|${from}|${to}|${orderIds.length}`, async () => {
+  const ids = [...new Set(orderIds)], out: Record<string, string> = {};
+  for (let i = 0; i < ids.length; i += 150) {   // chia nhỏ: danh sách mã đơn dài làm địa chỉ truy vấn quá lớn, và PostgREST cắt ở 1.000 dòng
+    const part = ids.slice(i, i + 150);
+    const rows = await fetchAll<{ order_id: string; staff: string | null }>((a, b) =>
+      sb.sales().from("imported_order_lines").select("order_id, staff").in("order_id", part).order("order_id").order("sku").order("seq").range(a, b));
+    for (const r of rows) { const name = r.staff?.trim(); if (name) out[r.order_id] = name; }
+  }
+  return out;
+});
 export const loadOrderList = (team: string, from: string, to: string) => cached<OrderLine[]>(`olist|${team}|${from}|${to}`, () => rpc("tr_order_list", { p_team: team, p_from: from, p_to: to }));
 export const loadSpuList = (team: string, from: string, to: string) => cached<SpuRow[]>(`spulist|${team}|${from}|${to}`, () => rpc("tr_spu_list", { p_team: team, p_from: from, p_to: to }));
 export const loadTop = (team: string, from: string, to: string) => cached<TopRow[]>(`top|${team}|${from}|${to}`, () => rpc("tr_top", { p_team: team, p_from: from, p_to: to, p_n: 15 }));
@@ -174,7 +187,6 @@ async function loadPoRaw(): Promise<{ cov: Record<string, PoCoverage>; lines: Po
     if (eta && eta < today) o.overdue = true;
     out[code] = o;
   }
-  lines.sort((a, b) => a.code.localeCompare(b.code) || a.po.localeCompare(b.po) || String(a.eta).localeCompare(String(b.eta)));
   return { cov: out, lines };
 }
 export const loadPo = () => cached<{ cov: Record<string, PoCoverage>; lines: PoLine[] }>("qldh-po", loadPoRaw);

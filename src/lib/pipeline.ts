@@ -8,6 +8,7 @@ import { profileNames, type CurrentUser } from "@/lib/session";
 import type { Role } from "@/lib/roles";
 import { DEFAULT_OPTIONS, DRAFT_ORDER, normOrderStatus, type RndOptions } from "@/lib/rnd-options";
 import { RESULT_TO, STAGES, type Approval, type ProductGroup, type Stage, type TaskStatus } from "@/lib/pipeline-constants";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 
 export type Team = { id: string; name: string; is_active: boolean };
 export type Person = { id: string; full_name: string; role: Role; team_id: string | null; is_team_lead: boolean };
@@ -34,7 +35,7 @@ export type PipelineItem = {
 export const entryDate = (p: Pick<PipelineItem, "created_at" | "entry_source" | "media_review_at">) =>
   p.entry_source === "media" && p.media_review_at ? p.media_review_at : p.created_at;
 const inRange = (iso: string, from: string, to: string) => {
-  const d = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
+  const d = VN_DAY_FMT.format(new Date(iso));
   return d >= from && d <= to;
 };
 export { inRange as inVnRange };
@@ -147,7 +148,7 @@ export async function myQueue(u: CurrentUser) {
   };
   const entry = (p: PipelineItem | undefined, what: string, when?: string | null, tone?: QueueEntry["tone"]): QueueEntry[] =>
     p && !p.killed_at ? [{ id: p.id, st_code: p.st_code, code: p.code, name: p.name, what, when, tone }] : [];
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+  const today = VN_DAY_FMT.format(new Date());
   const group = (title: string, items: QueueEntry[], passive = false): Group[] => (items.length ? [{ title, items, ...(passive ? { passive } : {}) }] : []);
   const isLead = u.role === "admin" || u.is_team_lead, isRnd = u.role === "admin" || u.role === "rnd";
   // Trưởng team: mẫu của team mình + mẫu chưa gắn team

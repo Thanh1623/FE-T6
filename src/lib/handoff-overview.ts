@@ -5,6 +5,7 @@ import { TAG } from "@/lib/cache-tags";
 import { sb, fetchAll } from "@/lib/supabase/admin";
 import { listHandoffs, type Handoff, type HandoffStatus } from "@/lib/handoff";
 import { gradeVideo, loadTrafficKpi } from "@/lib/rnd";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 
 // Tổng quan giao mẫu cho Quản lý: mẫu nào đã giao cho team nào, team / kênh nào đã lên video, video nào đạt KPI (Win), team nào bán được bao nhiêu.
 //   • Video của 1 phiếu = bài video / reel gắn mã mẫu, đăng ở kênh của team được giao, từ ngày giao việc (giống tab "Đã lên video").
@@ -40,7 +41,7 @@ export type Overview = {
   totals: { samples: number; assignments: number; teams: number; teamsPosted: number; channelsPosted: number; channelsTotal: number; videos: number; winVideos: number; sold: number };
 };
 
-const vnDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
+const vnDay = (iso: string) => VN_DAY_FMT.format(new Date(iso));
 
 // Bảng "Theo team": thống kê CHỈ trên tập mẫu `samples` truyền vào (nên lọc theo mẫu thì số liệu team cũng chỉ tính các mẫu đó)
 export function buildTeamRows(samples: Sample[], teams: TeamRef[], channels: ChannelRef[]): TeamRow[] {

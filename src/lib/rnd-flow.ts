@@ -7,6 +7,7 @@ import { CRAFT_VIDEO_TYPE, HAND_VIDEO_TYPE, isCraftOnly, stageIndex, type Stage 
 import { draftStatuses, flagged } from "@/lib/rnd-options";
 import { getRndOptions } from "@/lib/pipeline";
 import { evaluateCommercial } from "@/lib/commercial-eval";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 
 // Luật tự động của quy trình R&D (P0–P6): đổi trạng thái ở bảng này → bản ghi sang bảng sau.
 //   Duyệt mẫu sưu tầm      → P1, tạo việc ở bảng Thiết kế 3D
@@ -18,7 +19,7 @@ import { evaluateCommercial } from "@/lib/commercial-eval";
 //   Người duyệt thương mại hoá → P6; FAIL → dừng mẫu
 
 const now = () => new Date().toISOString();
-const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+const today = () => VN_DAY_FMT.format(new Date());
 
 export async function logEvent(productId: string, actorId: string | null, action: string, changes: Record<string, [unknown, unknown]> | null = null) {
   await sb.rnd().from("product_events").insert({ product_id: productId, actor_id: actorId, action, changes });

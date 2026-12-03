@@ -1,7 +1,8 @@
+import Image from "next/image";
 import Link from "next/link";
+import Script from "next/script";
 import PasswordInput from "@/components/PasswordInput";
 import SubmitButton from "@/components/SubmitButton";
-import TurnstileField from "@/components/TurnstileField";
 import { login } from "./actions";
 
 // CAPTCHA Cloudflare Turnstile — chỉ bật khi có NEXT_PUBLIC_TURNSTILE_SITE_KEY (chưa có → đăng nhập như cũ).
@@ -18,13 +19,19 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
             ✓ <b>Đăng ký thành công.</b> Tài khoản đang chờ Quản lý duyệt — sau khi được duyệt bạn đăng nhập tại đây.
           </div>
         )}
+        <Image src="/logo-full.png" alt="Viễn Chí Bảo — Jewelry Research & Development" width={176} height={176} unoptimized priority className="mx-auto mb-4 h-44 w-44 rounded-xl bg-white" />
         <h1 className="font-semibold">R&amp;D · Nghiên cứu và phát triển sản phẩm</h1>
         <p className="mt-1 text-sm text-ink-2">Đăng nhập bằng tài khoản đã được Quản lý duyệt.</p>
         <input type="email" name="email" required autoFocus placeholder="Email" autoComplete="email"
           className="mt-4 w-full rounded-lg border border-line bg-page px-3 py-2 outline-none focus:border-accent" />
         <PasswordInput name="password" required placeholder="Mật khẩu" autoComplete="current-password"
           className="mt-2 w-full rounded-lg border border-line bg-page px-3 py-2 outline-none focus:border-accent" />
-        {SITE_KEY && <TurnstileField siteKey={SITE_KEY} />}
+        {SITE_KEY && (
+          <>
+            <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js" strategy="afterInteractive" />
+            <div className="cf-turnstile mt-3" data-sitekey={SITE_KEY} data-theme="auto" data-language="vi" />
+          </>
+        )}
                 {error && (
           <p className="mt-2 text-sm text-bad">
             {error === "pending" ? "Tài khoản đang chờ Quản lý duyệt — sau khi được duyệt bạn đăng nhập lại."

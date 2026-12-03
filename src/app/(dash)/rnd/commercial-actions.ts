@@ -4,14 +4,10 @@ import { revalidatePath } from "next/cache";
 import { canApprove, isRndEditor, requireActionUser } from "@/lib/session";
 import { sb } from "@/lib/supabase/admin";
 import type { FormState } from "./actions";
-import { viaNest } from "@/lib/nest";
 
 // Số liệu nhập tay cho đánh giá thương mại hoá: chi phí quay mẫu, chi phí vận hành / sp, thời gian sản xuất hàng loạt, SL đặt tối thiểu.
 // Ô để trống = xoá (dùng mặc định: vận hành theo % cài đặt, thời gian sản xuất 30 ngày, bội số đặt 1). Quản lý / R&D / trưởng team của mẫu.
 export async function saveCommercialInputs(productId: string, _: FormState, form: FormData): Promise<FormState> {
-  return viaNest("COMMERCIAL", "saveCommercialInputs", [productId, _, form], () => saveCommercialInputsLocal(productId, _, form));
-}
-async function saveCommercialInputsLocal(productId: string, _: FormState, form: FormData): Promise<FormState> {
   const user = await requireActionUser();
   const { data: p } = await sb.rnd().from("products").select("id, team_id, stage").eq("id", productId).maybeSingle();
   if (!p || !p.stage) return { error: "Chỉ mẫu trong quy trình R&D mới có đánh giá thương mại hoá" };

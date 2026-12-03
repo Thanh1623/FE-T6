@@ -21,6 +21,7 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var qlhn_handlers_exports = {};
 __export(qlhn_handlers_exports, {
   localQlhnLines: () => localQlhnLines,
+  localQlhnLinesView: () => localQlhnLinesView,
   localQlhnPage: () => localQlhnPage
 });
 module.exports = __toCommonJS(qlhn_handlers_exports);
@@ -111,11 +112,12 @@ function supabaseAdmin() {
   });
   return admin;
 }
+var schemaOf = (legacy) => process.env.DB_SCHEMA?.trim() || legacy;
 var sb = {
-  core: () => supabaseAdmin().schema("core"),
-  social: () => supabaseAdmin().schema("social"),
-  sales: () => supabaseAdmin().schema("sales"),
-  rnd: () => supabaseAdmin().schema("rnd")
+  core: () => supabaseAdmin().schema(schemaOf("core")),
+  social: () => supabaseAdmin().schema(schemaOf("social")),
+  sales: () => supabaseAdmin().schema(schemaOf("sales")),
+  rnd: () => supabaseAdmin().schema(schemaOf("rnd"))
 };
 function supabaseOrders() {
   if (process.env.USE_NEST_ALL === "1" && process.env.NCPTSP_WORKER !== "1") {
@@ -150,10 +152,61 @@ var TAG = {
 var normTikTokName = (s) => s.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 var TT_NAME_PREFIX = "ttn:";
 
-// src/lib/daily-sales.ts
+// src/lib/vn-date.ts
+var VN_DAY_FMT = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
+
+// src/lib/db-gate.ts
+var MAX = 3;
+var running = 0;
+var waiting = [];
+var isTimeout2 = (e) => !!e && (e.code === "57014" || /statement timeout|canceling statement/i.test(e.message ?? ""));
+async function heavyRpc(fn, retries = 1, waitMs = 1500) {
+  let res = await heavyQuery(async () => await fn());
+  for (let a = 0; a < retries && isTimeout2(res.error); a++) {
+    await new Promise((r) => setTimeout(r, waitMs * (a + 1)));
+    res = await heavyQuery(async () => await fn());
+  }
+  return res;
+}
+async function heavyQuery(fn) {
+  if (running >= MAX) await new Promise((go) => waiting.push(go));
+  else running++;
+  try {
+    return await fn();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
+  }
+}
+
+// src/lib/read-split.ts
 var DAY = 864e5;
-var vnDay = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
-var addDays = (d, n) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
+var isMissingFunction = (e) => {
+  const x = e;
+  return !!x && (x.code === "42883" || x.code === "PGRST202" || /could not find the function/i.test(x.message ?? ""));
+};
+function spans(from, to, maxDays) {
+  const out = [];
+  for (let a = from; a < to; a += maxDays * DAY) out.push([a, Math.min(to, a + maxDays * DAY)]);
+  return out;
+}
+async function splitOnTimeout(from, to, depth, run) {
+  try {
+    return await run(from, to);
+  } catch (e) {
+    if (depth <= 0 || !isTimeout(e) || to - from <= DAY) throw e;
+    const mid = from + Math.floor((to - from) / 2);
+    const a = await splitOnTimeout(from, mid, depth - 1, run);
+    return a.concat(await splitOnTimeout(mid, to, depth - 1, run));
+  }
+}
+
+// src/lib/daily-sales.ts
+var DAY2 = 864e5;
+var JOB_POOL = 4;
+var vnDay = (iso) => VN_DAY_FMT.format(new Date(iso));
+var addDays = (d, n) => new Date(Date.parse(d) + n * DAY2).toISOString().slice(0, 10);
 var CHANNEL_OF_SOURCE = [
   [/bao\s*hanh|bảo\s*hành/i, "bao_hanh"],
   [/tiktok\s*shop/i, "tiktok_shop"],
@@ -205,6 +258,41 @@ var chunks = (l, n) => {
   for (let i = 0; i < l.length; i += n) o2.push(l.slice(i, i + n));
   return o2;
 };
+var SPAN_DAYS = 92;
+async function loadFileSales(codes, from, to) {
+  const start = Date.parse(`${from}T00:00:00+07:00`), end = Date.parse(`${addDays(to, 1)}T00:00:00+07:00`);
+  const run = async (a, b) => {
+    const res = await heavyRpc(() => sb.sales().rpc("order_sales_json", { p_codes: codes, p_from: new Date(a).toISOString(), p_to: new Date(b).toISOString() }), 2, 1500);
+    if (res.error) throw res.error;
+    return res.data;
+  };
+  try {
+    const parts = spans(start, end, SPAN_DAYS), got = [];
+    for (let i = 0; i < parts.length; i += 3) got.push(...await Promise.all(parts.slice(i, i + 3).map(([a, b]) => splitOnTimeout(a, b, 3, run))));
+    return got.flat().map(([code, date, source, tags, status, qty, revenue]) => ({ code, date, source, tags, status, qty: Number(qty ?? 0), revenue: Number(revenue ?? 0) }));
+  } catch (e) {
+    if (!isMissingFunction(e)) throw e;
+    return loadFileLines(codes, from, to);
+  }
+}
+async function loadFileLines(codes, from, to) {
+  const read = (part, cols) => fetchAll((x, y) => {
+    let sel = sb.sales().from("imported_order_lines").select(cols).gt("price", 0).gte("ordered_at", `${from}T00:00:00+07:00`).lte("ordered_at", `${to}T23:59:59+07:00`);
+    if (part) sel = sel.in("code", part);
+    return sel.order("order_id").order("sku").range(x, y);
+  });
+  const parts = codes ? chunks(codes, 100) : [null], out = [];
+  for (let i = 0; i < parts.length; i += JOB_POOL) {
+    await Promise.all(parts.slice(i, i + JOB_POOL).map(async (part) => {
+      const rows = await read(part, "code, ordered_at, qty, price, status, source, tags").catch((e) => {
+        if (!/\btags\b.*does not exist/i.test(String(e?.message ?? ""))) throw e;
+        return read(part, "code, ordered_at, qty, price, status, source");
+      });
+      for (const l of rows) out.push({ code: l.code, date: vnDay(l.ordered_at), source: l.source, tags: l.tags ?? null, status: l.status, qty: Number(l.qty ?? 0), revenue: Number(l.price ?? 0) * Number(l.qty ?? 0) });
+    }));
+  }
+  return out;
+}
 var salesCached = unstable_cache(
   async (q, day) => {
     void day;
@@ -234,7 +322,7 @@ async function loadDailySalesDb(q) {
   const jobs = [];
   for (const [a, b] of syncRanges) {
     for (const part of codes ? chunks(codes, 100) : [null]) {
-      jobs.push((async () => {
+      jobs.push(async () => {
         const read = (cols) => fetchAll((x, y) => {
           let sel = sb.sales().from("daily_sales").select(cols).gte("date", a).lte("date", b);
           if (part) sel = sel.in("code", part);
@@ -258,53 +346,37 @@ async function loadDailySalesDb(q) {
             returned_cost: Number(r.returned_cost ?? 0)
           });
         }
-      })());
+      });
     }
   }
+  for (let i = 0; i < jobs.length; i += JOB_POOL) await Promise.all(jobs.slice(i, i + JOB_POOL).map((run) => run()));
   if (useFile) {
-    for (const part of codes ? chunks(codes, 100) : [null]) {
-      jobs.push((async () => {
-        const lines = await fetchAll((x, y) => {
-          let sel = sb.sales().from("imported_order_lines").select("code, ordered_at, qty, price, status, source, tags").gt("price", 0).gte("ordered_at", `${fileFrom}T00:00:00+07:00`).lte("ordered_at", `${fileTo}T23:59:59+07:00`);
-          if (part) sel = sel.in("code", part);
-          return sel.order("order_id").order("sku").range(x, y);
-        }).catch(async () => {
-          return (await fetchAll((x, y) => {
-            let sel = sb.sales().from("imported_order_lines").select("code, ordered_at, qty, price, status, source").gt("price", 0).gte("ordered_at", `${fileFrom}T00:00:00+07:00`).lte("ordered_at", `${fileTo}T23:59:59+07:00`);
-            if (part) sel = sel.in("code", part);
-            return sel.order("order_id").order("sku").range(x, y);
-          })).map((l) => ({ ...l, tags: null }));
-        });
-        for (const l of lines) {
-          if (/hủy|huỷ/i.test(l.status ?? "")) continue;
-          const ch = channelOfSource(l.source), page = pageOfTags(l.tags);
-          if (!keepCh(ch) || !keepPage(page)) continue;
-          const qty = Number(l.qty ?? 0);
-          out.push({
-            code: l.code.toUpperCase(),
-            date: vnDay(l.ordered_at),
-            page_id: page,
-            channel: ch,
-            qty_sold: qty,
-            qty_returned: 0,
-            fromFile: true,
-            revenue: Number(l.price ?? 0) * qty,
-            returned_value: 0,
-            cost: 0,
-            returned_cost: 0
-          });
-        }
-      })());
+    for (const l of await loadFileSales(codes, fileFrom, fileTo)) {
+      if (/hủy|huỷ/i.test(l.status ?? "")) continue;
+      const ch = channelOfSource(l.source), page = pageOfTags(l.tags);
+      if (!keepCh(ch) || !keepPage(page)) continue;
+      out.push({
+        code: l.code.toUpperCase(),
+        date: l.date,
+        page_id: page,
+        channel: ch,
+        qty_sold: l.qty,
+        qty_returned: 0,
+        fromFile: true,
+        revenue: l.revenue,
+        returned_value: 0,
+        cost: 0,
+        returned_cost: 0
+      });
     }
   }
-  await Promise.all(jobs);
   return out.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
 }
 
 // src/lib/data.ts
 var DAY_MS2 = 864e5;
 function todayVN() {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(/* @__PURE__ */ new Date());
+  return VN_DAY_FMT.format(/* @__PURE__ */ new Date());
 }
 function addDays2(date, n) {
   return new Date(Date.parse(date) + n * DAY_MS2).toISOString().slice(0, 10);
@@ -560,48 +632,35 @@ async function loadSpuRules() {
   return mergeSpuRules(data?.value);
 }
 
-// src/lib/db-gate.ts
-var MAX = 3;
-var running = 0;
-var waiting = [];
-var isTimeout2 = (e) => !!e && (e.code === "57014" || /statement timeout|canceling statement/i.test(e.message ?? ""));
-async function heavyRpc(fn, retries = 1, waitMs = 1500) {
-  let res = await heavyQuery(async () => await fn());
-  for (let a = 0; a < retries && isTimeout2(res.error); a++) {
-    await new Promise((r) => setTimeout(r, waitMs * (a + 1)));
-    res = await heavyQuery(async () => await fn());
-  }
-  return res;
-}
-async function heavyQuery(fn) {
-  if (running >= MAX) await new Promise((go) => waiting.push(go));
-  else running++;
-  try {
-    return await fn();
-  } finally {
-    const next = waiting.shift();
-    if (next) next();
-    else running--;
-  }
-}
-
 // src/lib/team-report.ts
 var MigrationMissing = class extends Error {
 };
 async function rpc(fn, args) {
-  const { data, error } = await heavyRpc(async () => sb.sales().rpc(fn, args));
+  const { data, error } = await heavyRpc(() => sb.sales().rpc(fn, args), 2, 2e3);
   if (error) {
     if (error.code === "PGRST202" || /could not find the function/i.test(error.message)) throw new MigrationMissing("Ch\u01B0a ch\u1EA1y \u0111\u1EE7 migration 067 \u0111\u1EBFn 072 (h\xE0m sales.tr_*).");
-    throw new Error(error.message || `RPC ${fn} failed`);
+    throw error;
   }
   return data;
 }
-var CACHE_V = "v087";
+var CACHE_V = "v110";
 var cached = (key, fn) => unstable_cache(fn, ["team-report", CACHE_V, key], { tags: [TAG.spuData], revalidate: 21600 })();
 var loadOrders = (team, from, to) => cached(`orders|${team}|${from}|${to}`, () => rpc("tr_orders", { p_team: team, p_from: from, p_to: to }));
 var loadCurrent = (team, from) => cached(`current|${team}|${from}`, () => rpc("tr_current", { p_team: team, p_from: from }));
 var loadMix = (team, from, to) => cached(`mix|${team}|${from}|${to}`, () => rpc("tr_mix", { p_team: team, p_from: from, p_to: to }));
 var loadSpu = (team, from, to) => cached(`spu|${team}|${from}|${to}`, () => rpc("tr_spu", { p_team: team, p_from: from, p_to: to }));
+var loadOrderStaff = (team, from, to, orderIds) => cached(`ostaff|${team}|${from}|${to}|${orderIds.length}`, async () => {
+  const ids = [...new Set(orderIds)], out = {};
+  for (let i = 0; i < ids.length; i += 150) {
+    const part = ids.slice(i, i + 150);
+    const rows = await fetchAll((a, b) => sb.sales().from("imported_order_lines").select("order_id, staff").in("order_id", part).order("order_id").order("sku").order("seq").range(a, b));
+    for (const r of rows) {
+      const name = r.staff?.trim();
+      if (name) out[r.order_id] = name;
+    }
+  }
+  return out;
+});
 var loadOrderList = (team, from, to) => cached(`olist|${team}|${from}|${to}`, () => rpc("tr_order_list", { p_team: team, p_from: from, p_to: to }));
 var loadSpuList = (team, from, to) => cached(`spulist|${team}|${from}|${to}`, () => rpc("tr_spu_list", { p_team: team, p_from: from, p_to: to }));
 var loadTop = (team, from, to) => cached(`top|${team}|${from}|${to}`, () => rpc("tr_top", { p_team: team, p_from: from, p_to: to, p_n: 15 }));
@@ -702,7 +761,6 @@ async function loadPoRaw() {
     if (eta && eta < today) o2.overdue = true;
     out[code] = o2;
   }
-  lines.sort((a, b) => a.code.localeCompare(b.code) || a.po.localeCompare(b.po) || String(a.eta).localeCompare(String(b.eta)));
   return { cov: out, lines };
 }
 var loadPo = () => cached("qldh-po", loadPoRaw);
@@ -763,6 +821,21 @@ async function loadPushRequests(team) {
   return data ?? [];
 }
 
+// src/lib/spu-alias.ts
+var cached2 = unstable_cache(
+  async () => fetchAll((a, b) => sb.sales().from("spu_aliases").select("old_code, new_code").order("old_code").range(a, b)),
+  ["spu-aliases", "v1"],
+  { tags: [TAG.spuData], revalidate: 21600 }
+);
+async function loadSpuAliases() {
+  try {
+    return new Map((await cached2()).map((r) => [r.old_code.toUpperCase(), r.new_code.toUpperCase()]));
+  } catch {
+    return /* @__PURE__ */ new Map();
+  }
+}
+var canonOf = (aliases) => (code) => aliases.get(code.toUpperCase()) ?? code;
+
 // src/lib/eval/rules.ts
 function buildMetrics(raw) {
   return {
@@ -788,9 +861,9 @@ function decideAuto(salesPass, trafficPass, windowOver) {
 }
 
 // src/lib/team-win.ts
-var DAY2 = 864e5;
-var vnDate = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
-var daysBetweenIso = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY2);
+var DAY3 = 864e5;
+var vnDate = (iso) => VN_DAY_FMT.format(new Date(iso));
+var daysBetweenIso = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY3);
 async function load(team, teamId, codes, from, to) {
   if (!codes.length) return {};
   const [{ data: chans }, { data: setting }, { data: kpis }, salesRes] = await Promise.all([
@@ -849,6 +922,21 @@ async function load(team, teamId, codes, from, to) {
 var loadTeamWin = (team, teamId, codes, from, to) => unstable_cache(() => load(team, teamId, codes, from, to), ["team-win", "v2", team, teamId, from, to, [...codes].sort().join(",")], { tags: [TAG.spuData], revalidate: 21600 })();
 
 // src/lib/qlhn-page.ts
+async function buildSpuOrdByCode(lines) {
+  const canonSpu = canonOf(await loadSpuAliases());
+  const ordMap = /* @__PURE__ */ new Map();
+  for (const l of lines) {
+    const k = canonSpu(l[2]), g = ordMap.get(k) ?? ordMap.set(k, { sold: /* @__PURE__ */ new Map(), done: /* @__PURE__ */ new Map(), moved: /* @__PURE__ */ new Map(), short: /* @__PURE__ */ new Map() }).get(k);
+    const part = l[6] === "d" ? g.done : "plgwr".includes(l[6]) ? g.moved : g.short;
+    for (const m of [g.sold, part]) m.set(l[1], (m.get(l[1]) ?? 0) + l[5]);
+  }
+  const arr = (m) => [...m ?? []];
+  const out = {};
+  for (const [code, g] of ordMap) {
+    out[code] = { sold: arr(g.sold), done: arr(g.done), moved: arr(g.moved), short: arr(g.short) };
+  }
+  return out;
+}
 var one2 = (sp, k) => sp[k] ?? "";
 function isStmtTimeout(e) {
   const m = e && typeof e === "object" && "message" in e ? String(e.message) : String(e);
@@ -865,6 +953,13 @@ async function localQlhnLines(user, sp) {
   const { team, f } = await resolveTeam(user, sp);
   if (!team) return [];
   return loadOrderList(team.name, f.from, f.to);
+}
+async function localQlhnLinesView(user, sp) {
+  const { team, f } = await resolveTeam(user, sp);
+  if (!team) return { rows: [], staff: {}, exportName: "DS-don-hang" };
+  const rows = await loadOrderList(team.name, f.from, f.to);
+  const staff = await loadOrderStaff(team.name, f.from, f.to, rows.map((l) => l[1])).catch(() => ({}));
+  return { rows, staff, exportName: `DS-don-hang_${team.name}_${f.from}_${f.to}` };
 }
 async function localQlhnPage(user, sp) {
   try {
@@ -888,7 +983,8 @@ async function localQlhnPageOnce(user, sp) {
     const teamWinP = mediaP.then((m) => loadTeamWin(team.name, team.id, m.win_list.map((r) => r[0]), f.from, f.to).catch(() => null));
     const pushP = rulesP.then((r) => loadPush(f.from, f.to, r).catch(() => null));
     const reqsP = loadPushRequests(isAdmin ? null : team.name).catch(() => null);
-    const [orders, prevOrders, current, mix, spu, test, extra, media, top, spuRows, rules, company, cost, rev, prevMix, prevRev] = await Promise.all([
+    const linesP = loadOrderList(team.name, f.from, f.to);
+    const [orders, prevOrders, current, mix, spu, test, extra, media, top, lines, spuRows, rules, company, cost, rev, prevMix, prevRev] = await Promise.all([
       loadOrders(team.name, f.from, f.to),
       loadOrders(team.name, prev.from, prev.to),
       loadCurrent(team.name, f.from),
@@ -898,6 +994,7 @@ async function localQlhnPageOnce(user, sp) {
       loadExtra(team.name),
       mediaP,
       loadTop(team.name, f.from, f.to),
+      linesP,
       loadSpuList(team.name, f.from, f.to),
       rulesP,
       rulesP.then((r) => loadCompanyClass(r.sales.slowBelow, r.sales.normalBelow)),
@@ -912,7 +1009,13 @@ async function localQlhnPageOnce(user, sp) {
     if (spuRows.length && spuRows[0].length < 7) {
       return { missing: "H\xE0m tr_spu_list c\xF2n b\u1EA3n c\u0169. Ch\u1EC9 c\u1EA7n ch\u1EA1y l\u1EA1i file 071_team_report_lists.sql (m\u1ED9t file n\xE0y) trong Supabase SQL Editor r\u1ED3i t\u1EA3i l\u1EA1i trang; kh\xF4ng ch\u1EA1y l\u1EA1i 067." };
     }
-    const [qldh, pushData, pushReqs, teamWin] = await Promise.all([qldhP, pushP, reqsP, teamWinP]);
+    const [qldh, pushData, pushReqs, teamWin, spuOrdByCode] = await Promise.all([
+      qldhP,
+      pushP,
+      reqsP,
+      teamWinP,
+      buildSpuOrdByCode(lines)
+    ]);
     return {
       empty: false,
       isAdmin,
@@ -933,7 +1036,9 @@ async function localQlhnPageOnce(user, sp) {
       extra,
       media,
       top,
+      lines,
       spuRows,
+      spuOrdByCode,
       rules,
       company,
       cost,
@@ -953,6 +1058,7 @@ async function localQlhnPageOnce(user, sp) {
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   localQlhnLines,
+  localQlhnLinesView,
   localQlhnPage
 });
 //# sourceMappingURL=qlhn-bundle.cjs.map

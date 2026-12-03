@@ -1,11 +1,12 @@
 import Link from "next/link";
 import { todayVN } from "@/lib/data";
 
+// Điện thoại: ẩn hẳn banner (chiếm gần hết màn hình); hai nút của nó đã có ở menu dưới / mục "Thêm"
 // Banner đầu trang Dashboard (thay cho thanh bảng R&D — các bảng mở từ nút bên phải / menu "R&D")
 export default function DashboardHero({ name }: { name: string }) {
   const [y, m, d] = todayVN().split("-");
   return (
-    <section className="relative overflow-hidden rounded-xl px-5 py-4 text-white"
+    <section className="relative overflow-hidden rounded-xl px-5 py-4 text-white max-lg:hidden"
       style={{ background: "linear-gradient(120deg, var(--accent) 0%, var(--series-5) 100%)" }}>
       {/* Hoạ tiết trang trí */}
       <div aria-hidden className="pointer-events-none absolute -right-10 -top-16 h-48 w-48 rounded-full bg-white/10" />

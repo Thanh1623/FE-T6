@@ -5,7 +5,7 @@ export const PAGE_SIZE = 1000;
 const PARALLEL = 6;
 // Database đang bận (đồng bộ, làm mới bảng tổng hợp chạy cùng lúc) có thể huỷ truy vấn: "canceling statement due to statement timeout" (mã 57014) → thử lại trang đó
 // tối đa 3 lần, nghỉ dần, thay vì làm hỏng cả bước đồng bộ.
-const isTimeout = (e: unknown) => !!e && typeof e === "object" && ((e as { code?: string }).code === "57014" || /statement timeout/i.test(String((e as { message?: string }).message ?? "")));
+export const isTimeout = (e: unknown) => !!e && typeof e === "object" && ((e as { code?: string }).code === "57014" || /statement timeout/i.test(String((e as { message?: string }).message ?? "")));
 export async function withRetry<T>(run: () => PromiseLike<{ data: T[] | null; error: unknown }>) {
   let res = await run();
   for (let n = 1; n <= 3 && res.error && isTimeout(res.error); n++) {
@@ -13,6 +13,20 @@ export async function withRetry<T>(run: () => PromiseLike<{ data: T[] | null; er
     res = await run();
   }
   return res;
+}
+// Lỗi TẠM THỜI do database / mạng đang bận (đáng chạy lại), khác lỗi dữ liệu hay lỗi code (chạy lại cũng hỏng)
+export const isBusyError = (e: unknown) =>
+  isTimeout(e) || /statement timeout|fetch failed|ECONNRESET|ETIMEDOUT|\b50[234]\b|upstream|connection (reset|terminated|closed)/i.test(String((e as { message?: string } | null)?.message ?? e ?? ""));
+
+// Chạy lại CẢ một bước MỘT lần khi gặp lỗi bận: chờ `waitMs` cho database rảnh. `canRetry` = còn đủ thời gian để chạy lại không.
+export async function retryOnBusy<R>(run: () => Promise<R>, opt: { waitMs: number; canRetry: () => boolean; onRetry?: (e: unknown) => unknown }): Promise<R> {
+  try { return await run(); }
+  catch (e) {
+    if (!isBusyError(e) || !opt.canRetry()) throw e;
+    await opt.onRetry?.(e);
+    await new Promise((r) => setTimeout(r, opt.waitMs));
+    return run();
+  }
 }
 const PAGE = PAGE_SIZE;
 export async function fetchAll<T>(build: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>) {
@@ -59,4 +73,20 @@ export async function fetchAllByKey<T>(
     for (let i = 0; i < keep; i++) out.push(rows[i]);
     after = keyOf(rows[keep - 1]);
   }
+}
+
+// Đọc theo từng nhóm khoá cho truy vấn `.in(cột, khoá[])`. KHÔNG dồn cả nghìn khoá vào một `.in()`: các khoá nằm trong ĐƯỜNG DẪN (URL) của yêu cầu,
+// vượt ~12 KB là bị từ chối. Đo trên rnd.products (UUID 36 ký tự): 300 mã đọc được (~11 KB), 400 mã "fetch failed", từ 700 mã "Bad Request".
+// 200 khoá / lượt (~7 KB) còn dư biên; chạy song song 4 lượt, mỗi lượt tự thử lại khi quá hạn. Nhóm khoá không trùng nhau nên không có dòng nào bị đếm hai lần.
+// Lưu ý: kết quả được nối theo thứ tự nhóm — nếu cần sắp xếp toàn cục thì sắp lại sau khi nhận.
+export async function inChunks<T>(keys: string[], read: (part: string[]) => PromiseLike<{ data: T[] | null; error: unknown }>, size = 200): Promise<T[]> {
+  const out: T[] = [];
+  for (let i = 0; i < keys.length; i += size * 4) {
+    const parts = Array.from({ length: 4 }, (_, k) => keys.slice(i + k * size, i + (k + 1) * size)).filter((c) => c.length);
+    for (const { data, error } of await Promise.all(parts.map((c) => withRetry(() => read(c))))) {
+      if (error) throw error;
+      out.push(...(data ?? []));
+    }
+  }
+  return out;
 }

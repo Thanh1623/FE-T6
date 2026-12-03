@@ -36,6 +36,16 @@ async function withRetry(run) {
   }
   return res;
 }
+async function retryOnBusy(run, opt) {
+  try {
+    return await run();
+  } catch (e) {
+    if (!isBusyError(e) || !opt.canRetry()) throw e;
+    await opt.onRetry?.(e);
+    await new Promise((r) => setTimeout(r, opt.waitMs));
+    return run();
+  }
+}
 async function fetchAll(build) {
   const first = await withRetry(() => build(0, PAGE - 1));
   if (first.error) throw first.error;
@@ -70,13 +80,14 @@ async function fetchAllByKey(build, keyOf, fallback) {
     after2 = keyOf(rows[keep - 1]);
   }
 }
-var PAGE_SIZE, PARALLEL, isTimeout, PAGE;
+var PAGE_SIZE, PARALLEL, isTimeout, isBusyError, PAGE;
 var init_paging = __esm({
   "src/lib/paging.ts"() {
     "use strict";
     PAGE_SIZE = 1e3;
     PARALLEL = 6;
     isTimeout = (e) => !!e && typeof e === "object" && (e.code === "57014" || /statement timeout/i.test(String(e.message ?? "")));
+    isBusyError = (e) => isTimeout(e) || /statement timeout|fetch failed|ECONNRESET|ETIMEDOUT|\b50[234]\b|upstream|connection (reset|terminated|closed)/i.test(String(e?.message ?? e ?? ""));
     PAGE = PAGE_SIZE;
   }
 });
@@ -99,7 +110,7 @@ function supabaseOrders() {
     auth: { persistSession: false }
   });
 }
-var import_supabase_js, admin, sb;
+var import_supabase_js, admin, schemaOf, sb;
 var init_admin = __esm({
   "src/lib/supabase/admin.ts"() {
     "use strict";
@@ -107,11 +118,12 @@ var init_admin = __esm({
     import_supabase_js = require("@supabase/supabase-js");
     init_paging();
     admin = null;
+    schemaOf = (legacy) => process.env.DB_SCHEMA?.trim() || legacy;
     sb = {
-      core: () => supabaseAdmin().schema("core"),
-      social: () => supabaseAdmin().schema("social"),
-      sales: () => supabaseAdmin().schema("sales"),
-      rnd: () => supabaseAdmin().schema("rnd")
+      core: () => supabaseAdmin().schema(schemaOf("core")),
+      social: () => supabaseAdmin().schema(schemaOf("social")),
+      sales: () => supabaseAdmin().schema(schemaOf("sales")),
+      rnd: () => supabaseAdmin().schema(schemaOf("rnd"))
     };
   }
 });
@@ -215,6 +227,82 @@ var init_name = __esm({
   }
 });
 
+// src/lib/vn-date.ts
+var VN_DAY_FMT;
+var init_vn_date = __esm({
+  "src/lib/vn-date.ts"() {
+    "use strict";
+    VN_DAY_FMT = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
+  }
+});
+
+// src/lib/db-gate.ts
+async function heavyRpc(fn, retries = 1, waitMs = 1500) {
+  let res = await heavyQuery(async () => await fn());
+  for (let a = 0; a < retries && isTimeout2(res.error); a++) {
+    await new Promise((r) => setTimeout(r, waitMs * (a + 1)));
+    res = await heavyQuery(async () => await fn());
+  }
+  return res;
+}
+async function heavyQuery(fn) {
+  if (running >= MAX) await new Promise((go) => waiting.push(go));
+  else running++;
+  try {
+    return await fn();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
+  }
+}
+var MAX, running, waiting, isTimeout2;
+var init_db_gate = __esm({
+  "src/lib/db-gate.ts"() {
+    "use strict";
+    MAX = 3;
+    running = 0;
+    waiting = [];
+    isTimeout2 = (e) => !!e && (e.code === "57014" || /statement timeout|canceling statement/i.test(e.message ?? ""));
+  }
+});
+
+// src/lib/read-split.ts
+function monthRanges(months) {
+  return [...new Set(months.map((m) => m.slice(0, 7) + "-01"))].sort().map((m) => {
+    const d = /* @__PURE__ */ new Date(`${m}T00:00:00Z`);
+    d.setUTCMonth(d.getUTCMonth() + 1);
+    return [m, d.toISOString().slice(0, 10)];
+  });
+}
+function spans(from, to, maxDays) {
+  const out = [];
+  for (let a = from; a < to; a += maxDays * DAY) out.push([a, Math.min(to, a + maxDays * DAY)]);
+  return out;
+}
+async function splitOnTimeout(from, to, depth, run) {
+  try {
+    return await run(from, to);
+  } catch (e) {
+    if (depth <= 0 || !isTimeout(e) || to - from <= DAY) throw e;
+    const mid = from + Math.floor((to - from) / 2);
+    const a = await splitOnTimeout(from, mid, depth - 1, run);
+    return a.concat(await splitOnTimeout(mid, to, depth - 1, run));
+  }
+}
+var DAY, isMissingFunction;
+var init_read_split = __esm({
+  "src/lib/read-split.ts"() {
+    "use strict";
+    init_paging();
+    DAY = 864e5;
+    isMissingFunction = (e) => {
+      const x = e;
+      return !!x && (x.code === "42883" || x.code === "PGRST202" || /could not find the function/i.test(x.message ?? ""));
+    };
+  }
+});
+
 // src/lib/daily-sales.ts
 function pageOfTags(tags) {
   if (!tags) return "";
@@ -246,6 +334,40 @@ async function importWindow() {
   winCache = { at: Date.now(), win };
   return win;
 }
+async function loadFileSales(codes, from, to) {
+  const start = Date.parse(`${from}T00:00:00+07:00`), end = Date.parse(`${addDays(to, 1)}T00:00:00+07:00`);
+  const run = async (a, b) => {
+    const res = await heavyRpc(() => sb.sales().rpc("order_sales_json", { p_codes: codes, p_from: new Date(a).toISOString(), p_to: new Date(b).toISOString() }), 2, 1500);
+    if (res.error) throw res.error;
+    return res.data;
+  };
+  try {
+    const parts = spans(start, end, SPAN_DAYS), got = [];
+    for (let i = 0; i < parts.length; i += 3) got.push(...await Promise.all(parts.slice(i, i + 3).map(([a, b]) => splitOnTimeout(a, b, 3, run))));
+    return got.flat().map(([code, date, source, tags, status, qty, revenue]) => ({ code, date, source, tags, status, qty: Number(qty ?? 0), revenue: Number(revenue ?? 0) }));
+  } catch (e) {
+    if (!isMissingFunction(e)) throw e;
+    return loadFileLines(codes, from, to);
+  }
+}
+async function loadFileLines(codes, from, to) {
+  const read = (part, cols) => fetchAll((x, y) => {
+    let sel = sb.sales().from("imported_order_lines").select(cols).gt("price", 0).gte("ordered_at", `${from}T00:00:00+07:00`).lte("ordered_at", `${to}T23:59:59+07:00`);
+    if (part) sel = sel.in("code", part);
+    return sel.order("order_id").order("sku").range(x, y);
+  });
+  const parts = codes ? chunks(codes, 100) : [null], out = [];
+  for (let i = 0; i < parts.length; i += JOB_POOL) {
+    await Promise.all(parts.slice(i, i + JOB_POOL).map(async (part) => {
+      const rows = await read(part, "code, ordered_at, qty, price, status, source, tags").catch((e) => {
+        if (!/\btags\b.*does not exist/i.test(String(e?.message ?? ""))) throw e;
+        return read(part, "code, ordered_at, qty, price, status, source");
+      });
+      for (const l of rows) out.push({ code: l.code, date: vnDay(l.ordered_at), source: l.source, tags: l.tags ?? null, status: l.status, qty: Number(l.qty ?? 0), revenue: Number(l.price ?? 0) * Number(l.qty ?? 0) });
+    }));
+  }
+  return out;
+}
 async function loadDailySales(q) {
   if (q.fresh) return loadDailySalesDb(q);
   const norm = { ...q, codes: q.codes ? [...new Set(q.codes.map((c) => c.toUpperCase()))].sort() : void 0, channels: q.channels ? [...q.channels].sort() : void 0, pageIds: q.pageIds ? [...q.pageIds].sort() : void 0 };
@@ -272,7 +394,7 @@ async function loadDailySalesDb(q) {
   const jobs = [];
   for (const [a, b] of syncRanges) {
     for (const part of codes ? chunks(codes, 100) : [null]) {
-      jobs.push((async () => {
+      jobs.push(async () => {
         const read = (cols) => fetchAll((x, y) => {
           let sel = sb.sales().from("daily_sales").select(cols).gte("date", a).lte("date", b);
           if (part) sel = sel.in("code", part);
@@ -296,49 +418,33 @@ async function loadDailySalesDb(q) {
             returned_cost: Number(r.returned_cost ?? 0)
           });
         }
-      })());
+      });
     }
   }
+  for (let i = 0; i < jobs.length; i += JOB_POOL) await Promise.all(jobs.slice(i, i + JOB_POOL).map((run) => run()));
   if (useFile) {
-    for (const part of codes ? chunks(codes, 100) : [null]) {
-      jobs.push((async () => {
-        const lines = await fetchAll((x, y) => {
-          let sel = sb.sales().from("imported_order_lines").select("code, ordered_at, qty, price, status, source, tags").gt("price", 0).gte("ordered_at", `${fileFrom}T00:00:00+07:00`).lte("ordered_at", `${fileTo}T23:59:59+07:00`);
-          if (part) sel = sel.in("code", part);
-          return sel.order("order_id").order("sku").range(x, y);
-        }).catch(async () => {
-          return (await fetchAll((x, y) => {
-            let sel = sb.sales().from("imported_order_lines").select("code, ordered_at, qty, price, status, source").gt("price", 0).gte("ordered_at", `${fileFrom}T00:00:00+07:00`).lte("ordered_at", `${fileTo}T23:59:59+07:00`);
-            if (part) sel = sel.in("code", part);
-            return sel.order("order_id").order("sku").range(x, y);
-          })).map((l) => ({ ...l, tags: null }));
-        });
-        for (const l of lines) {
-          if (/hủy|huỷ/i.test(l.status ?? "")) continue;
-          const ch = channelOfSource(l.source), page = pageOfTags(l.tags);
-          if (!keepCh(ch) || !keepPage(page)) continue;
-          const qty = Number(l.qty ?? 0);
-          out.push({
-            code: l.code.toUpperCase(),
-            date: vnDay(l.ordered_at),
-            page_id: page,
-            channel: ch,
-            qty_sold: qty,
-            qty_returned: 0,
-            fromFile: true,
-            revenue: Number(l.price ?? 0) * qty,
-            returned_value: 0,
-            cost: 0,
-            returned_cost: 0
-          });
-        }
-      })());
+    for (const l of await loadFileSales(codes, fileFrom, fileTo)) {
+      if (/hủy|huỷ/i.test(l.status ?? "")) continue;
+      const ch = channelOfSource(l.source), page = pageOfTags(l.tags);
+      if (!keepCh(ch) || !keepPage(page)) continue;
+      out.push({
+        code: l.code.toUpperCase(),
+        date: l.date,
+        page_id: page,
+        channel: ch,
+        qty_sold: l.qty,
+        qty_returned: 0,
+        fromFile: true,
+        revenue: l.revenue,
+        returned_value: 0,
+        cost: 0,
+        returned_cost: 0
+      });
     }
   }
-  await Promise.all(jobs);
   return out.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
 }
-var DAY, vnDay, addDays, CHANNEL_OF_SOURCE, channelOfSource, winCache, chunks, salesCached;
+var DAY2, JOB_POOL, vnDay, addDays, CHANNEL_OF_SOURCE, channelOfSource, winCache, chunks, SPAN_DAYS, salesCached;
 var init_daily_sales = __esm({
   "src/lib/daily-sales.ts"() {
     "use strict";
@@ -347,9 +453,13 @@ var init_daily_sales = __esm({
     init_admin();
     init_cache_tags();
     init_name();
-    DAY = 864e5;
-    vnDay = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
-    addDays = (d, n) => new Date(Date.parse(d) + n * DAY).toISOString().slice(0, 10);
+    init_vn_date();
+    init_db_gate();
+    init_read_split();
+    DAY2 = 864e5;
+    JOB_POOL = 4;
+    vnDay = (iso) => VN_DAY_FMT.format(new Date(iso));
+    addDays = (d, n) => new Date(Date.parse(d) + n * DAY2).toISOString().slice(0, 10);
     CHANNEL_OF_SOURCE = [
       [/bao\s*hanh|bảo\s*hành/i, "bao_hanh"],
       [/tiktok\s*shop/i, "tiktok_shop"],
@@ -371,6 +481,7 @@ var init_daily_sales = __esm({
       for (let i = 0; i < l.length; i += n) o2.push(l.slice(i, i + n));
       return o2;
     };
+    SPAN_DAYS = 92;
     salesCached = unstable_cache(
       async (q, day) => {
         void day;
@@ -562,7 +673,8 @@ var init_code_links = __esm({
     init_session_worker();
     init_tags();
     init_spu_code();
-    vnDate = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
+    init_vn_date();
+    vnDate = (iso) => VN_DAY_FMT.format(new Date(iso));
   }
 });
 
@@ -711,6 +823,7 @@ var init_api_videos = __esm({
     init_server_only();
     init_admin();
     init_system_log();
+    init_vn_date();
     BASE = (process.env.VIDEOS_API_URL ?? "https://channel-traffic.fastapicloud.dev").replace(/\/$/, "");
   }
 });
@@ -746,13 +859,13 @@ function addGain(t, g, opts) {
   t.clicks += g.clicks;
   if (!g.exact) t.approx += 1;
 }
-var DAY2, shiftDay, gapDays, sub, ZERO, emptyTotals;
+var DAY3, shiftDay, gapDays, sub, ZERO, emptyTotals;
 var init_views_window = __esm({
   "src/lib/eval/views-window.ts"() {
     "use strict";
-    DAY2 = 864e5;
-    shiftDay = (d, n) => new Date(Date.parse(d) + n * DAY2).toISOString().slice(0, 10);
-    gapDays = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY2);
+    DAY3 = 864e5;
+    shiftDay = (d, n) => new Date(Date.parse(d) + n * DAY3).toISOString().slice(0, 10);
+    gapDays = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY3);
     sub = (a, b) => ({
       views: Math.max(0, a.views - b.views),
       viewers: Math.max(0, a.viewers - b.viewers),
@@ -770,7 +883,18 @@ async function snapshotsAt(postIds, day) {
   if (!postIds.length) return out;
   const chunks2 = [];
   for (let i = 0; i < postIds.length; i += 800) chunks2.push(postIds.slice(i, i + 800));
-  const results = await Promise.all(chunks2.map((ids) => sb.social().rpc("post_stats_at", { p_post_ids: ids, p_day: day })));
+  const call3 = async (ids) => {
+    for (let a = 0; a < 2; a++) {
+      try {
+        const r = await sb.social().rpc("post_stats_at", { p_post_ids: ids, p_day: day }).abortSignal(AbortSignal.timeout(25e3));
+        if (!r.error) return r;
+      } catch {
+      }
+    }
+    return { data: null, error: { message: "post_stats_at: h\u1EBFt h\u1EA1n" } };
+  };
+  const results = [];
+  for (let i = 0; i < chunks2.length; i += 16) results.push(...await Promise.all(chunks2.slice(i, i + 16).map(call3)));
   for (const { data, error } of results) {
     if (error) continue;
     for (const r of data ?? []) {
@@ -779,13 +903,42 @@ async function snapshotsAt(postIds, day) {
   }
   return out;
 }
+async function snapshotsAtAllCoded(day) {
+  const hit = bulkCache.get(day);
+  if (hit && Date.now() - hit.at < 12e4) return hit.map;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await sb.social().rpc("post_stats_at_coded", { p_day: day }).abortSignal(AbortSignal.timeout(3e4));
+      if (r.error || !Array.isArray(r.data)) continue;
+      const map = /* @__PURE__ */ new Map();
+      for (const x of r.data) {
+        map.set(x.post_id, { day: x.day, views: Number(x.views), viewers: Number(x.viewers), reactions: Number(x.reactions), clicks: Number(x.clicks) });
+      }
+      bulkCache.set(day, { at: Date.now(), map });
+      return map;
+    } catch {
+    }
+  }
+  return null;
+}
+async function snapshotsFor(postIds, day) {
+  if (!postIds.length) return /* @__PURE__ */ new Map();
+  const all = await snapshotsAtAllCoded(day);
+  if (!all) return snapshotsAt(postIds, day);
+  const out = /* @__PURE__ */ new Map();
+  for (const id of postIds) {
+    const v = all.get(id);
+    if (v) out.set(id, v);
+  }
+  return out;
+}
 async function codeViewsInRange(posts, from, to) {
   const today = vnDay2(Date.now());
   const pubDay = new Map(posts.map((p) => [p.id, vnDay2(Date.parse(p.published_at))]));
   const old = posts.filter((p) => pubDay.get(p.id) < from).map((p) => p.id);
   const [endSnaps, baseSnaps] = await Promise.all([
-    to < today ? snapshotsAt(posts.filter((p) => pubDay.get(p.id) <= to).map((p) => p.id), to) : /* @__PURE__ */ new Map(),
-    old.length ? snapshotsAt(old, shiftDay(from, -1)) : /* @__PURE__ */ new Map()
+    to < today ? snapshotsFor(posts.filter((p) => pubDay.get(p.id) <= to).map((p) => p.id), to) : /* @__PURE__ */ new Map(),
+    old.length ? snapshotsFor(old, shiftDay(from, -1)) : /* @__PURE__ */ new Map()
   ]);
   const out = /* @__PURE__ */ new Map();
   for (const p of posts) {
@@ -809,14 +962,16 @@ async function codeViewsInRange(posts, from, to) {
   }
   return out;
 }
-var vnDay2;
+var vnDay2, bulkCache;
 var init_post_views = __esm({
   "src/lib/post-views.ts"() {
     "use strict";
     init_server_only();
     init_admin();
     init_views_window();
-    vnDay2 = (ms) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(ms));
+    init_vn_date();
+    vnDay2 = (ms) => VN_DAY_FMT.format(new Date(ms));
+    bulkCache = /* @__PURE__ */ new Map();
   }
 });
 
@@ -863,7 +1018,8 @@ var trafficFrom, PRODUCT_GROUPS, APPROVAL_FROM_LABEL, APPROVAL_TO_LABEL, GROUP_O
 var init_pipeline_constants = __esm({
   "src/lib/pipeline-constants.ts"() {
     "use strict";
-    trafficFrom = (p) => p.stage && p.created_at ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(p.created_at)) : null;
+    init_vn_date();
+    trafficFrom = (p) => p.stage && p.created_at ? VN_DAY_FMT.format(new Date(p.created_at)) : null;
     PRODUCT_GROUPS = { gmv: "GMV", traffic: "Traffic", profit: "Profit", return: "Return" };
     APPROVAL_FROM_LABEL = { "B\u1EA3n nh\xE1p": "draft", "Ch\u1EDD duy\u1EC7t": "pending", "\u0110\xE3 duy\u1EC7t": "approved", "T\u1EEB ch\u1ED1i": "rejected" };
     APPROVAL_TO_LABEL = Object.fromEntries(Object.entries(APPROVAL_FROM_LABEL).map(([k, v]) => [v, k]));
@@ -1081,6 +1237,7 @@ var init_pipeline = __esm({
     init_session_worker();
     init_rnd_options();
     init_pipeline_constants();
+    init_vn_date();
     allTeams = unstable_cache(async () => {
       const { data, error } = await sb.core().from("teams").select("id, name, is_active").order("name");
       if (error) throw error;
@@ -1110,8 +1267,15 @@ async function inChunks(keys, read, size = 200) {
   }
   return out;
 }
-async function evaluateAll() {
+async function evaluateAll(onProgress) {
   const today = vnDate2(/* @__PURE__ */ new Date());
+  const at = (stage) => {
+    try {
+      void Promise.resolve(onProgress?.(stage)).catch(() => {
+      });
+    } catch {
+    }
+  };
   const [{ data: settings }, { data: defaults, error: tErr }] = await Promise.all([
     sb.core().from("settings").select("value").eq("key", "evaluation").maybeSingle(),
     sb.rnd().from("kpi_templates").select("goal_code, rules, match, min_days, min_views").eq("is_default", true).in("goal_code", ["sales", "traffic"])
@@ -1121,7 +1285,7 @@ async function evaluateAll() {
   const salesKpi = defaults?.find((d) => d.goal_code === "sales");
   const trafficKpi = defaults?.find((d) => d.goal_code === "traffic");
   if (!s || !salesKpi || !trafficKpi) throw new Error("Thi\u1EBFu c\xE0i \u0111\u1EB7t \u0111\xE1nh gi\xE1 ho\u1EB7c m\u1EABu KPI m\u1EB7c \u0111\u1ECBnh c\u1EE7a Test Sales/Test Traffic");
-  const EVAL_COLS = "id, channel_id, published_at, kind, product_codes, permalink_url, thumbnail_url, views, viewers, reactions, clicks";
+  const EVAL_COLS = "id, channel_id, published_at, kind, product_codes, views, viewers, reactions, clicks";
   const posts = await fetchAllByKey(
     (after2, limit) => {
       let q = sb.social().from("posts").select(EVAL_COLS).neq("product_codes", "{}");
@@ -1131,6 +1295,7 @@ async function evaluateAll() {
     (r) => r.published_at,
     () => fetchAll((a, b) => sb.social().from("posts").select(EVAL_COLS).neq("product_codes", "{}").order("published_at").order("id").range(a, b))
   );
+  at(`posts ${posts.length}`);
   const links = await loadCodeLinks();
   if (links.length) for (const p of posts) p.product_codes = testPhaseCodes(p.product_codes, p.published_at, links);
   const byCode = /* @__PURE__ */ new Map();
@@ -1138,20 +1303,22 @@ async function evaluateAll() {
   for (const c of [...byCode.keys()]) if (!/^[A-Z]{1,4}[0-9]{3,}$/.test(c)) byCode.delete(c);
   if (!byCode.size) return { evaluated: 0, created: 0 };
   const allCodes = [...byCode.keys()];
+  at(`ma ${allCodes.length}`);
   const existing = await inChunks(allCodes, (c) => sb.rnd().from("products").select("id, code, sapo_code, age_override, status, stage, origin, created_at, entry_source").in("code", c));
   const prodByCode = new Map(existing.map((p) => [p.code, p]));
+  at(`products ${existing.length}`);
   const catalog = await inChunks([.../* @__PURE__ */ new Set([...allCodes, ...existing.map((p) => p.sapo_code).filter(Boolean)])], (c) => sb.sales().from("catalog").select("code, name, first_seen_at").in("code", c));
   const cat = new Map(catalog.map((c) => [c.code, c]));
   const missing2 = allCodes.filter((c) => !prodByCode.has(c));
   if (missing2.length) {
-    const { error: error2 } = await sb.rnd().from("products").upsert(missing2.map((code) => ({
+    const { error } = await sb.rnd().from("products").upsert(missing2.map((code) => ({
       code,
       name: cat.get(code)?.name ?? (isTestCode(code) ? testCodeProductName(code) : `M\u1EABu ${code}`),
       status: "testing",
       origin: "auto"
       // rnd.products.origin chỉ nhận manual / auto (products_origin_check) — mã test nhận ra qua dạng mã (isTestCode), không qua origin
     })), { onConflict: "code", ignoreDuplicates: true });
-    if (error2) throw new Error(`${error2.message} (m\xE3: ${missing2.slice(0, 15).join(", ")}${missing2.length > 15 ? "\u2026" : ""})`);
+    if (error) throw new Error(`${error.message} (m\xE3: ${missing2.slice(0, 15).join(", ")}${missing2.length > 15 ? "\u2026" : ""})`);
     const made = await inChunks(missing2, (c) => sb.rnd().from("products").select("id, code, sapo_code, age_override, status, stage, origin, created_at, entry_source").in("code", c));
     for (const p of made) prodByCode.set(p.code, p);
   }
@@ -1201,14 +1368,25 @@ async function evaluateAll() {
   const firstDate = (code) => vnDate2(byCode.get(code)[0].published_at);
   const earliest = codes.map((c) => shift(firstDate(c), -s.new_lookback_days)).sort()[0];
   const salesCodes = [...new Set(codes.map(salesCodeOf))];
+  at("sessions xong");
   const sales = await loadDailySales({ codes: salesCodes, from: earliest, keepWarranty: true, fresh: true });
+  const salesByCode = /* @__PURE__ */ new Map();
+  for (const r of sales) {
+    const l = salesByCode.get(r.code);
+    if (l) l.push(r);
+    else salesByCode.set(r.code, [r]);
+  }
+  const salesOf = (c) => salesByCode.get(c) ?? [];
   const recentFrom = shift(today, -(s.window_days - 1));
+  at(`sales ${sales.length}`);
   const recentViews = await codeViewsInRange(posts, recentFrom, today);
   const WIN_RANK = { win: 4, win_traffic: 3, win_sp: 3, testing: 1, fail: 0 };
   const sell = (await loadSpuRules()).win.traffic;
   const sellRule = [{ metric: "views", op: ">=", value: sell.views }];
   const recentFromSell = shift(today, -(sell.days - 1));
+  at("views1");
   const recentViewsSell = await codeViewsInRange(posts, recentFromSell, today);
+  at(`loop ${codes.length}`);
   const rows = [];
   for (const code of codes) {
     const product = prodByCode.get(code);
@@ -1231,7 +1409,7 @@ async function evaluateAll() {
     }), { views: 0, viewers: 0, reactions: 0, clicks: 0 });
     const sc = salesCodeOf(code);
     const inScope = (r) => !session || session.sales_scope === "all" ? r.channel !== "bao_hanh" : session.sales_scope === "pages" ? session.page_ids.includes(r.page_id) : session.channels.includes(r.channel);
-    const winSales = sales.filter((r) => r.code === sc && r.date >= wStart && r.date <= wEnd && inScope(r));
+    const winSales = salesOf(sc).filter((r) => r.date >= wStart && r.date <= wEnd && inScope(r));
     const qty = winSales.reduce((t, r) => t + r.qty_sold - r.qty_returned, 0);
     const m = buildMetrics({ ...traffic, qty_net: qty, posts: inWin.length, videos: inWin.filter((p) => p.kind === "video" || p.kind === "reel").length });
     const isTest = !!session || isTestCode(code) || !!product.stage && product.stage !== "p6";
@@ -1241,7 +1419,7 @@ async function evaluateAll() {
       return d >= sellStart && d <= sellEnd;
     });
     const sellFirst = sellPosts.reduce((t, p) => ({ views: t.views + Number(p.views), viewers: t.viewers + Number(p.viewers), reactions: t.reactions + Number(p.reactions), clicks: t.clicks + Number(p.clicks) }), { views: 0, viewers: 0, reactions: 0, clicks: 0 });
-    const sellQty = isTest ? 0 : sales.filter((r) => r.code === sc && r.date >= sellStart && r.date <= sellEnd && r.channel !== "bao_hanh").reduce((t, r) => t + r.qty_sold - r.qty_returned, 0);
+    const sellQty = isTest ? 0 : salesOf(sc).filter((r) => r.date >= sellStart && r.date <= sellEnd && r.channel !== "bao_hanh").reduce((t, r) => t + r.qty_sold - r.qty_returned, 0);
     const mSell = buildMetrics({ ...sellFirst, qty_net: sellQty, posts: sellPosts.length, videos: sellPosts.filter((p) => p.kind === "video" || p.kind === "reel").length });
     const enough = (k) => elapsed >= k.min_days && traffic.views >= k.min_views;
     const trafficMatch = isTest ? trafficKpi.match : "all";
@@ -1262,7 +1440,7 @@ async function evaluateAll() {
     if (!session) {
       const rg = recentViews.get(code) ?? emptyTotals();
       recentUnknown = rg.unknown;
-      const rs = sales.filter((r) => r.code === sc && r.date >= recentFrom && r.date <= today && r.channel !== "bao_hanh");
+      const rs = salesOf(sc).filter((r) => r.date >= recentFrom && r.date <= today && r.channel !== "bao_hanh");
       const rm = buildMetrics({
         views: rg.views,
         viewers: rg.viewers,
@@ -1280,7 +1458,7 @@ async function evaluateAll() {
         clicks: rg3.clicks,
         posts: rg3.posts,
         videos: rg3.videos,
-        qty_net: sales.filter((r) => r.code === sc && r.date >= recentFromSell && r.date <= today && r.channel !== "bao_hanh").reduce((t, r) => t + r.qty_sold - r.qty_returned, 0)
+        qty_net: salesOf(sc).filter((r) => r.date >= recentFromSell && r.date <= today && r.channel !== "bao_hanh").reduce((t, r) => t + r.qty_sold - r.qty_returned, 0)
       });
       const rSalesChecks = checkRules(salesKpi.rules, rm), rTrafficChecks = isTest ? checkRules(trafficKpi.rules, rm) : checkRules(sellRule, rm3);
       const rSalesPass = rulesPass(rSalesChecks, salesKpi.match) && rg.views >= salesKpi.min_views;
@@ -1300,7 +1478,7 @@ async function evaluateAll() {
       }
     }
     const lookFrom = shift(D, -s.new_lookback_days);
-    const before = sales.filter((r) => r.code === sc && r.date >= lookFrom && r.date < D && r.channel !== "bao_hanh").reduce((t, r) => t + r.qty_sold - r.qty_returned, 0);
+    const before = salesOf(sc).filter((r) => r.date >= lookFrom && r.date < D && r.channel !== "bao_hanh").reduce((t, r) => t + r.qty_sold - r.qty_returned, 0);
     const firstSeen = cat.get(sc)?.first_seen_at ? vnDate2(cat.get(sc).first_seen_at) : null;
     let age, ageReason, ageReliable = true;
     if (product.age_override) {
@@ -1360,8 +1538,8 @@ async function evaluateAll() {
       id: p.id,
       channel_id: p.channel_id,
       date: vnDate2(p.published_at),
-      url: p.permalink_url,
-      thumb: p.thumbnail_url,
+      url: null,
+      thumb: null,
       views: Number(p.views),
       viewers: Number(p.viewers),
       ctr: Number(p.views) > 0 ? Number(p.clicks) / Number(p.views) * 100 : null
@@ -1392,8 +1570,27 @@ async function evaluateAll() {
       await sb.rnd().from("products").update({ status: windowOver ? "ended" : "testing" }).eq("id", product.id);
     }
   }
-  const { error } = await sb.rnd().from("evaluations").upsert(rows);
-  if (error) throw error;
+  {
+    const shown = /* @__PURE__ */ new Map();
+    for (const r of rows) for (const v of r.videos) {
+      const l = shown.get(v.id);
+      if (l) l.push(v);
+      else shown.set(v.id, [v]);
+    }
+    const urls = await inChunks([...shown.keys()], (c) => sb.social().from("posts").select("id, permalink_url, thumbnail_url").in("id", c), 100);
+    for (const u of urls) for (const v of shown.get(u.id) ?? []) {
+      v.url = u.permalink_url ?? null;
+      v.thumb = u.thumbnail_url ?? null;
+    }
+    at(`url ${shown.size}`);
+  }
+  at(`upsert ${rows.length}`);
+  const pending = rows;
+  for (let i = 0; i < pending.length; i += 100) {
+    const { error } = await withRetry(() => sb.rnd().from("evaluations").upsert(pending.slice(i, i + 100)));
+    if (error) throw error;
+  }
+  at("advance");
   await advanceToWin(rows);
   return { evaluated: rows.length, created: missing2.length };
 }
@@ -1411,12 +1608,13 @@ async function advanceToWin(results) {
     changes: { stage: ["p4", "p5"], note: [null, `T\u1EF1 \u0111\u1ED9ng: h\u1EC7 th\u1ED1ng \u0111\xE1nh gi\xE1 ${winCodes.find((r) => r.code === p.code)?.result === "win" ? "WIN" : "WIN TRAFFIC"}`] }
   })));
 }
-var DAY3, vnDate2, shift, daysIncl;
+var DAY4, vnDate2, shift, daysIncl;
 var init_engine = __esm({
   "src/lib/eval/engine.ts"() {
     "use strict";
     init_server_only();
     init_admin();
+    init_paging();
     init_daily_sales();
     init_post_views();
     init_views_window();
@@ -1427,10 +1625,11 @@ var init_engine = __esm({
     init_spu_rules();
     init_pipeline();
     init_rnd_options();
-    DAY3 = 864e5;
-    vnDate2 = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
-    shift = (d, n) => new Date(Date.parse(d) + n * DAY3).toISOString().slice(0, 10);
-    daysIncl = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY3) + 1;
+    init_vn_date();
+    DAY4 = 864e5;
+    vnDate2 = (iso) => VN_DAY_FMT.format(new Date(iso));
+    shift = (d, n) => new Date(Date.parse(d) + n * DAY4).toISOString().slice(0, 10);
+    daysIncl = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY4) + 1;
   }
 });
 
@@ -1544,13 +1743,36 @@ var init_rnd_ping = __esm({
 });
 
 // src/lib/rnd-code-stats.ts
+async function runBatch(batch) {
+  const call3 = () => sb.social().rpc("rnd_code_stats", { p_items: batch });
+  const res = batch.length === 1 ? await withRetry(call3) : await call3();
+  if (!res.error) return res.data ?? [];
+  if (isMissing(res.error)) throw new MissingFunction();
+  if (batch.length > 1 && isTimeout(res.error)) {
+    console.warn(`[rnd_code_stats] l\xF4 ${batch.length} m\xE3 qu\xE1 h\u1EA1n (\u0111\u1EA7u l\xF4 ${batch[0].id}) \u2014 chia \u0111\xF4i th\u1EED l\u1EA1i`);
+    const mid = batch.length >> 1;
+    const [a, b] = await Promise.all([runBatch(batch.slice(0, mid)), runBatch(batch.slice(mid))]);
+    return [...a, ...b];
+  }
+  console.error(`[rnd_code_stats] l\u1ED7i \u1EDF l\xF4 ${batch.length} m\xE3 (\u0111\u1EA7u l\xF4 ${batch[0].id}): ${msg(res.error)}`);
+  throw new Error(`rnd_code_stats: ${msg(res.error)} (l\xF4 ${batch.length} m\xE3, \u0111\u1EA7u l\xF4 ${batch[0].id})`);
+}
 async function rndCodeStats(items) {
   if (!items.length) return /* @__PURE__ */ new Map();
   const payload = items.map((i) => ({ id: i.id, codes: [...new Set(i.codes.map((c) => c.toUpperCase()))].join(","), d_from: i.from ?? null, d_to: i.to ?? null }));
-  const { data, error } = await sb.social().rpc("rnd_code_stats", { p_items: payload });
-  if (error) return null;
+  const batches = [];
+  for (let i = 0; i < payload.length; i += BATCH) batches.push(payload.slice(i, i + BATCH));
+  const rows = [];
+  try {
+    for (let i = 0; i < batches.length; i += PARALLEL2) {
+      for (const part of await Promise.all(batches.slice(i, i + PARALLEL2).map(runBatch))) rows.push(...part);
+    }
+  } catch (e) {
+    if (e instanceof MissingFunction) return null;
+    throw e;
+  }
   const out = /* @__PURE__ */ new Map();
-  for (const r of data ?? []) {
+  for (const r of rows) {
     out.set(String(r.id), {
       first: r.first_day ?? null,
       posts: Number(r.posts ?? 0),
@@ -1566,11 +1788,22 @@ async function rndCodeStats(items) {
   }
   return out;
 }
+var BATCH, PARALLEL2, MissingFunction, isMissing, msg;
 var init_rnd_code_stats = __esm({
   "src/lib/rnd-code-stats.ts"() {
     "use strict";
     init_server_only();
     init_admin();
+    init_paging();
+    BATCH = 30;
+    PARALLEL2 = 3;
+    MissingFunction = class extends Error {
+    };
+    isMissing = (e) => {
+      const x = e;
+      return x?.code === "42883" || x?.code === "PGRST202" || /could not find the function/i.test(x?.message ?? "");
+    };
+    msg = (e) => e && typeof e === "object" && "message" in e ? String(e.message) : String(e);
   }
 });
 
@@ -1638,12 +1871,10 @@ async function getCardStats(input) {
       }
     }
   } else {
-    const { data, error } = await sb.social().from("posts").select("published_at, kind, product_codes, views, viewers, reactions, clicks").overlaps("product_codes", codes);
-    if (error) throw error;
-    posts = data ?? [];
+    posts = await fetchAll((a, b) => sb.social().from("posts").select("published_at, kind, product_codes, views, viewers, reactions, clicks").overlaps("product_codes", codes).order("id").range(a, b));
   }
   for (const post of posts) {
-    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(post.published_at));
+    const day = VN_DAY_FMT.format(new Date(post.published_at));
     for (const p of products) {
       if (!codesOf(p).some((c) => post.product_codes.includes(c))) continue;
       const from2 = trafficFrom(p);
@@ -1698,6 +1929,7 @@ var init_rnd = __esm({
     init_spu_rules();
     init_rules();
     init_kpi_constants();
+    init_vn_date();
     init_rnd_constants();
     SIGN_TTL = 6 * 3600;
     REUSE_MS = 5 * 36e5;
@@ -1707,7 +1939,7 @@ var init_rnd = __esm({
       return data?.signedUrl ?? null;
     }, ["rnd-thumb-v1"], { revalidate: REUSE_MS / 1e3 });
     DAY_MS2 = 864e5;
-    vnToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(/* @__PURE__ */ new Date());
+    vnToday = () => VN_DAY_FMT.format(/* @__PURE__ */ new Date());
     shift2 = (d, n) => new Date(Date.parse(d) + n * DAY_MS2).toISOString().slice(0, 10);
   }
 });
@@ -1772,13 +2004,12 @@ async function fetchApiCatalog() {
     if (rows.length < 1e3) return out;
   }
 }
-var salesApiEnabled, fetchApiSales;
+var salesApiEnabled;
 var init_sales_api = __esm({
   "src/lib/sales-api.ts"() {
     "use strict";
     init_server_only();
     salesApiEnabled = () => !!process.env.SALES_API_URL;
-    fetchApiSales = (since, until) => get("daily-sales", { since, until });
   }
 });
 
@@ -1902,8 +2133,9 @@ var init_snapshots = __esm({
     "use strict";
     init_server_only();
     init_admin();
+    init_vn_date();
     DAY_MS3 = 864e5;
-    vnDay3 = (ms) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(ms));
+    vnDay3 = (ms) => VN_DAY_FMT.format(new Date(ms));
   }
 });
 
@@ -2016,8 +2248,9 @@ var init_tiktok = __esm({
     init_api();
     init_delta();
     init_snapshots();
+    init_vn_date();
     DAY_MS4 = 864e5;
-    vnDay4 = (ms) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(ms));
+    vnDay4 = (ms) => VN_DAY_FMT.format(new Date(ms));
   }
 });
 
@@ -2185,8 +2418,9 @@ var init_youtube = __esm({
     init_api2();
     init_delta();
     init_snapshots();
+    init_vn_date();
     DAY_MS5 = 864e5;
-    vnDay5 = (ms) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(ms));
+    vnDay5 = (ms) => VN_DAY_FMT.format(new Date(ms));
     YT_INITIAL_DAYS = 90;
   }
 });
@@ -2258,7 +2492,7 @@ __export(data_exports, {
   todayVN: () => todayVN
 });
 function todayVN() {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(/* @__PURE__ */ new Date());
+  return VN_DAY_FMT.format(/* @__PURE__ */ new Date());
 }
 function addDays2(date, n) {
   return new Date(Date.parse(date) + n * DAY_MS7).toISOString().slice(0, 10);
@@ -2401,6 +2635,7 @@ var init_data = __esm({
     init_next_cache();
     init_admin();
     init_cache_tags();
+    init_vn_date();
     init_format();
     DAY_MS7 = 864e5;
     RANGE_PRESETS = [7, 30, 90, 365];
@@ -2446,37 +2681,6 @@ var init_data = __esm({
     fmtMoney = (n) => `${Math.round(n).toLocaleString("vi-VN")}\u0111`;
     fmtDate = (d) => new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", year: "numeric" }).format(typeof d === "string" ? new Date(d.length === 10 ? `${d}T12:00:00+07:00` : d) : d);
     fmtDateTime = (d) => new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(d));
-  }
-});
-
-// src/lib/db-gate.ts
-async function heavyRpc(fn, retries = 1, waitMs = 1500) {
-  let res = await heavyQuery(async () => await fn());
-  for (let a = 0; a < retries && isTimeout2(res.error); a++) {
-    await new Promise((r) => setTimeout(r, waitMs * (a + 1)));
-    res = await heavyQuery(async () => await fn());
-  }
-  return res;
-}
-async function heavyQuery(fn) {
-  if (running >= MAX) await new Promise((go) => waiting.push(go));
-  else running++;
-  try {
-    return await fn();
-  } finally {
-    const next = waiting.shift();
-    if (next) next();
-    else running--;
-  }
-}
-var MAX, running, waiting, isTimeout2;
-var init_db_gate = __esm({
-  "src/lib/db-gate.ts"() {
-    "use strict";
-    MAX = 3;
-    running = 0;
-    waiting = [];
-    isTimeout2 = (e) => !!e && (e.code === "57014" || /statement timeout|canceling statement/i.test(e.message ?? ""));
   }
 });
 
@@ -2920,7 +3124,8 @@ async function loadSold30(since, today, teamOfLine, teamOfChannel, canon = (c) =
       days.sort();
       return { map: out, byTeam, saleLines, source: "orders", lines, qty, teamQty, from: days[0] ?? null, to: days[days.length - 1] ?? null };
     }
-  } catch {
+  } catch (e) {
+    if (!isMissingFunction(e)) throw e;
   }
   const q = (cols) => fetchAll((a, b) => sb.sales().from("imported_order_lines").select(cols).gt("price", 0).gte("ordered_at", `${since}T00:00:00+07:00`).order("order_id").order("sku").range(a, b));
   try {
@@ -2964,7 +3169,7 @@ async function loadSold30(since, today, teamOfLine, teamOfChannel, canon = (c) =
   }
   return none;
 }
-var DAY4, vnDay6, dayDiff, addDays3, PLATFORM, ADS_TEAM, ADS_TAGS, isAdsTags, VIDEO_DAYS, cache, loadSpuRowsLight, videoChunk, recentVideos, olderVideos, skuSummaryCached, IMG_BASE, ownImagesCached, ownNamesCached, excludedCached, isCraftName, receiptsCached, CATALOG_CHUNK, CATALOG_CHUNKS, catalogChunk, stockCached, orderGroupsCached;
+var DAY5, vnDay6, dayDiff, addDays3, PLATFORM, ADS_TEAM, ADS_TAGS, isAdsTags, VIDEO_DAYS, cache, loadSpuRowsLight, videoChunk, recentVideos, olderVideos, skuSummaryCached, IMG_BASE, ownImagesCached, ownNamesCached, excludedCached, isCraftName, receiptsCached, CATALOG_CHUNK, CATALOG_CHUNKS, catalogChunk, stockCached, orderGroupsCached;
 var init_spu_data = __esm({
   "src/lib/spu-data.ts"() {
     "use strict";
@@ -2972,6 +3177,7 @@ var init_spu_data = __esm({
     init_next_cache();
     init_admin();
     init_db_gate();
+    init_read_split();
     init_cache_tags();
     init_sku_overrides();
     init_spu_alias();
@@ -2980,10 +3186,11 @@ var init_spu_data = __esm({
     init_staff_teams();
     init_pipeline();
     init_spu_code();
-    DAY4 = 864e5;
-    vnDay6 = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
-    dayDiff = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY4);
-    addDays3 = (d, n) => new Date(Date.parse(d) + n * DAY4).toISOString().slice(0, 10);
+    init_vn_date();
+    DAY5 = 864e5;
+    vnDay6 = (iso) => VN_DAY_FMT.format(new Date(iso));
+    dayDiff = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / DAY5);
+    addDays3 = (d, n) => new Date(Date.parse(d) + n * DAY5).toISOString().slice(0, 10);
     PLATFORM = { facebook: "FB", instagram: "IG", tiktok: "TT" };
     ADS_TEAM = "ADS";
     ADS_TAGS = ["page_id_1659994180936411", "page_HuyK - Trang s\u1EE9c thi\u1EBFt k\u1EBF"].map((t) => t.toLowerCase());
@@ -2993,8 +3200,15 @@ var init_spu_data = __esm({
     loadSpuRowsLight = () => computeSpuRows(true);
     videoChunk = (revalidate) => unstable_cache(
       async (fromIso, toIso) => {
-        const fast = await heavyRpc(() => sb.sales().rpc("video_posts_chunk", { p_from: fromIso, p_to: toIso }), 2, 2e3);
-        if (!fast.error && Array.isArray(fast.data)) return fast.data;
+        try {
+          return await splitOnTimeout(Date.parse(fromIso), Date.parse(toIso), 2, async (a, b) => {
+            const fast = await heavyRpc(() => sb.sales().rpc("video_posts_chunk", { p_from: new Date(a).toISOString(), p_to: new Date(b).toISOString() }), 2, 2e3);
+            if (fast.error) throw fast.error;
+            return fast.data;
+          });
+        } catch (e) {
+          if (!isMissingFunction(e)) throw e;
+        }
         const rows = await fetchAll((a, b) => sb.social().from("posts").select("id, channel_id, published_at, views, product_codes").in("kind", ["video", "reel"]).neq("product_codes", "{}").gte("published_at", fromIso).lt("published_at", toIso).order("published_at").order("id").range(a, b));
         return rows.map((r) => [r.id, r.channel_id, r.published_at, r.views, r.product_codes]);
       },
@@ -3042,8 +3256,14 @@ var init_spu_data = __esm({
     );
     stockCached = unstable_cache(async () => loadStockFresh(), ["spu-stock", "v1"], { tags: [TAG.spuData], revalidate: 21600 });
     orderGroupsCached = unstable_cache(
-      async (since) => fetchAll((a, b) => sb.sales().rpc("spu_order_groups", { p_since: `${since}T00:00:00+07:00` }).range(a, b)),
-      ["spu-order-groups", "v2"],
+      async (since) => {
+        const p_since = `${since}T00:00:00+07:00`;
+        const one2 = await heavyRpc(() => sb.sales().rpc("spu_order_groups_json", { p_since }), 3, 2e3);
+        if (!one2.error) return one2.data.map(([code, day, staff, tags, status, qty, lines]) => ({ code, day, staff, tags, status, qty, lines }));
+        if (!isMissingFunction(one2.error)) throw one2.error;
+        return fetchAll((a, b) => sb.sales().rpc("spu_order_groups", { p_since }).range(a, b));
+      },
+      ["spu-order-groups", "v3"],
       { tags: [TAG.spuData], revalidate: 21600 }
     );
   }
@@ -3074,7 +3294,14 @@ async function refreshVideoDaily(opts = {}) {
     }
     const d = await db.rpc("refresh_video_daily");
     if (d.error) return { ok: false, error: `refresh_video_daily: ${d.error.message}`, fact, ms: Date.now() - t0 };
-    const g = await db.rpc("refresh_video_views");
+    const cm = await db.rpc("refresh_channel_market");
+    if (cm.error) console.error("[video-daily] refresh_channel_market l\u1ED7i (th\u1ECB tr\u01B0\u1EDDng k\xEAnh c\xF3 th\u1EC3 c\u0169):", cm.error.message);
+    let g = await db.rpc("refresh_video_views");
+    for (let a = 1; a <= 2 && g.error && /timeout/i.test(g.error.message); a++) {
+      await new Promise((r) => setTimeout(r, 3e3 * a));
+      g = await db.rpc("refresh_video_views");
+    }
+    if (g.error) console.error("[video-daily] refresh_video_views l\u1ED7i (View / View 3N s\u1EBD kh\xF4ng m\u1EDBi):", g.error.message);
     return { ok: true, fact, daily: d.data, growth: g.error ? { error: g.error.message } : g.data, ms: Date.now() - t0 };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e), ms: Date.now() - t0 };
@@ -3093,28 +3320,63 @@ var init_video_daily = __esm({
 });
 
 // src/lib/team-lines.ts
+function dateSlices(today, firstCut = "2026-01-01") {
+  const cuts = [];
+  for (let d = /* @__PURE__ */ new Date(`${firstCut}T00:00:00Z`); d.toISOString().slice(0, 10) <= today; d.setUTCMonth(d.getUTCMonth() + 1)) cuts.push(d.toISOString().slice(0, 10));
+  return [null, ...cuts].map((from, i) => [from, cuts[i] ?? null]);
+}
 async function refreshTeamLines(force = false) {
   try {
     const db = sb.sales();
+    let months = null;
     if (!force) {
       const m = await db.from("team_lines_meta").select("dirty").eq("id", 1).maybeSingle();
       if (m.error) return { ok: false, error: m.error.message };
-      if (m.data && m.data.dirty === false) return { ok: true, skipped: true };
+      if (m.data && m.data.dirty === false) {
+        const d2 = await db.from("team_lines_dirty").select("month").order("month");
+        const list2 = d2.error ? [] : (d2.data ?? []).map((r) => String(r.month));
+        if (!list2.length) return { ok: true, skipped: true };
+        months = monthRanges(list2);
+      }
     }
     const begin = await db.rpc("team_lines_begin");
     if (begin.error) return { ok: false, error: begin.error.message };
     const teams = await db.rpc("team_lines_teams");
     if (teams.error) return { ok: false, error: teams.error.message };
     const list = teams.data ?? [];
-    for (const team of list) {
-      let res = await db.rpc("team_lines_part", { p_team: team });
+    const slices = dateSlices(new Date(Date.now() + 7 * 36e5).toISOString().slice(0, 10));
+    let byRange = true;
+    const call3 = async (fn, args) => {
+      let res = await db.rpc(fn, args);
       for (let a = 0; a < 2 && res.error && isTimeout3(res.error.message); a++) {
         await new Promise((r) => setTimeout(r, 1500 * (a + 1)));
-        res = await db.rpc("team_lines_part", { p_team: team });
+        res = await db.rpc(fn, args);
       }
+      return res;
+    };
+    for (const team of list) {
+      if (months) {
+        for (const [from, to] of months) {
+          const res2 = await call3("team_lines_part_range", { p_team: team, p_from: from, p_to: to });
+          if (res2.error) return { ok: false, error: `team_lines_part_range(${team}, ${from} \u2192 ${to}): ${res2.error.message}`, teams: list.length };
+        }
+        continue;
+      }
+      if (byRange) {
+        for (const [from, to] of slices) {
+          const res2 = await call3("team_lines_part_range", { p_team: team, p_from: from, p_to: to });
+          if (res2.error && (res2.error.code === "PGRST202" || /could not find the function/i.test(res2.error.message))) {
+            byRange = false;
+            break;
+          }
+          if (res2.error) return { ok: false, error: `team_lines_part_range(${team}, ${from ?? "\u2026"} \u2192 ${to ?? "\u2026"}): ${res2.error.message}`, teams: list.length };
+        }
+        if (byRange) continue;
+      }
+      const res = await call3("team_lines_part", { p_team: team });
       if (res.error) return { ok: false, error: `team_lines_part(${team}): ${res.error.message}`, teams: list.length };
     }
-    const fin = await db.rpc("team_lines_finish", { p_started: begin.data });
+    const fin = await db.rpc("team_lines_finish", months ? { p_started: begin.data, p_full: false } : { p_started: begin.data });
     if (fin.error) return { ok: false, error: fin.error.message };
     const d = fin.data;
     return { ok: true, clean: !!d?.clean, rows: d?.rows, teams: list.length };
@@ -3128,6 +3390,7 @@ var init_team_lines = __esm({
     "use strict";
     init_server_only();
     init_admin();
+    init_read_split();
     isTimeout3 = (m) => /timeout|canceling statement/i.test(m ?? "");
   }
 });
@@ -3178,12 +3441,12 @@ function buildSummaryTables(rows, today, runId) {
   }
   return { summary, sales, videos };
 }
-var DAY5, addDays4, normSearch;
+var DAY6, addDays4, normSearch;
 var init_spu_summary_build = __esm({
   "src/lib/spu-summary-build.ts"() {
     "use strict";
-    DAY5 = 864e5;
-    addDays4 = (d, n) => new Date(Date.parse(d) + n * DAY5).toISOString().slice(0, 10);
+    DAY6 = 864e5;
+    addDays4 = (d, n) => new Date(Date.parse(d) + n * DAY6).toISOString().slice(0, 10);
     normSearch = (t) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
   }
 });
@@ -3247,12 +3510,13 @@ async function computeFromDb(a) {
   const canon = canonOf(aliases);
   const sapo = new Map((prod ?? []).filter((p) => p.code && p.sapo_code).map((p) => [String(p.code).toUpperCase(), String(p.sapo_code).toUpperCase()]));
   const saleCode = (c) => canon(sapo.get(c) ?? c);
+  const salesPages = a.salesPageIds !== void 0 ? a.salesPageIds : a.pageIds;
   const loadSales = (codes) => codes.length ? loadDailySales({
     codes: expandCodes(aliases, [...new Set(codes.map(saleCode))]),
     from: a.from,
     to: addDays5(a.to, a.rules.order.days),
     channels: a.channels.length ? a.channels : void 0,
-    pageIds: a.pageIds ? a.pageIds.length ? a.pageIds : ["-"] : void 0
+    pageIds: salesPages ? salesPages.length ? salesPages : ["-"] : void 0
   }) : Promise.resolve([]);
   const postsQuery = () => {
     let q = sb.social().from("posts").select("channel_id, published_at, product_codes, views, comments").in("kind", ["video", "reel"]).neq("product_codes", "{}").gte("published_at", `${a.from}T00:00:00+07:00`).lte("published_at", `${a.to}T23:59:59+07:00`);
@@ -3284,7 +3548,7 @@ async function computeFromDb(a) {
   return computeWinFlags(kept, salesC, a.rules, saleCode);
 }
 async function loadLaunchWinFlags(a) {
-  const norm = { ...a, codes: a.codes ? [...new Set(a.codes.map((c) => c.toUpperCase()))].sort() : void 0, pageIds: a.pageIds ? [...a.pageIds].sort() : null, channels: [...a.channels].sort() };
+  const norm = { ...a, codes: a.codes ? [...new Set(a.codes.map((c) => c.toUpperCase()))].sort() : void 0, pageIds: a.pageIds ? [...a.pageIds].sort() : null, salesPageIds: a.salesPageIds === void 0 ? void 0 : a.salesPageIds ? [...a.salesPageIds].sort() : null, channels: [...a.channels].sort() };
   let out;
   try {
     out = await cached4(norm);
@@ -3294,13 +3558,14 @@ async function loadLaunchWinFlags(a) {
   return { wt: new Set(out.wt), order: new Set(out.order) };
 }
 async function rollingFromDb(a) {
+  const salesPages = a.salesPageIds !== void 0 ? a.salesPageIds : a.pageIds;
   const [gainRes, sales] = await Promise.all([
     heavyQuery(async () => sb.sales().rpc("spu_traffic_gain", { p: { today: a.today, days: a.rules.traffic.days, ...a.pageIds ? { channels: a.pageIds } : {} } })),
     loadDailySales({
       from: addDays5(a.today, -(a.rules.order.days - 1)),
       to: a.today,
       channels: a.channels.length ? a.channels : void 0,
-      pageIds: a.pageIds ? a.pageIds.length ? a.pageIds : ["-"] : void 0
+      pageIds: salesPages ? salesPages.length ? salesPages : ["-"] : void 0
     })
   ]);
   const wt = [];
@@ -3321,7 +3586,7 @@ async function rollingFromDb(a) {
 }
 async function loadRollingWin(a) {
   const today = a.today ?? vnDay7((/* @__PURE__ */ new Date()).toISOString());
-  const norm = { today, pageIds: a.pageIds ? [...a.pageIds].sort() : null, channels: [...a.channels].sort(), rules: a.rules };
+  const norm = { today, pageIds: a.pageIds ? [...a.pageIds].sort() : null, salesPageIds: a.salesPageIds === void 0 ? void 0 : a.salesPageIds ? [...a.salesPageIds].sort() : null, channels: [...a.channels].sort(), rules: a.rules };
   let out;
   try {
     out = await rollingCached(norm);
@@ -3331,7 +3596,7 @@ async function loadRollingWin(a) {
   return { wt: new Set(out.wt), order: new Set(out.order), meta: out.meta };
 }
 async function loadRollingWinByMarket(a) {
-  const base = { channels: a.channels, rules: a.rules, today: a.today };
+  const base = { channels: a.channels, rules: a.rules, today: a.today, salesPageIds: a.pageIds };
   if (a.market !== "all") return loadRollingWin({ ...base, pageIds: idsOf(a, a.market) });
   const [all, vn, intl] = await Promise.all([
     loadRollingWin({ ...base, pageIds: a.pageIds }),
@@ -3350,15 +3615,16 @@ async function loadLaunchWinFlagsByMarket(a) {
   void _o;
   void _m;
   void _k;
-  if (a.market !== "all") return loadLaunchWinFlags({ ...rest, pageIds: idsOf(a, a.market) });
+  const sp = { ...rest, salesPageIds: a.pageIds };
+  if (a.market !== "all") return loadLaunchWinFlags({ ...sp, pageIds: idsOf(a, a.market) });
   const [all, vn, intl] = await Promise.all([
-    loadLaunchWinFlags({ ...rest, pageIds: a.pageIds }),
-    loadLaunchWinFlags({ ...rest, pageIds: idsOf(a, "vn") }),
-    loadLaunchWinFlags({ ...rest, pageIds: idsOf(a, "intl") })
+    loadLaunchWinFlags({ ...sp, pageIds: a.pageIds }),
+    loadLaunchWinFlags({ ...sp, pageIds: idsOf(a, "vn") }),
+    loadLaunchWinFlags({ ...sp, pageIds: idsOf(a, "intl") })
   ]);
   return { wt: union(vn.wt, intl.wt), order: all.order };
 }
-var DAY6, addDays5, vnDay7, cached4, EMPTY_WIN, rollingCached, idsOf, union;
+var DAY7, addDays5, vnDay7, cached4, EMPTY_WIN, rollingCached, idsOf, union;
 var init_spu_winflags = __esm({
   "src/lib/spu-winflags.ts"() {
     "use strict";
@@ -3369,9 +3635,10 @@ var init_spu_winflags = __esm({
     init_daily_sales();
     init_spu_alias();
     init_db_gate();
-    DAY6 = 864e5;
-    addDays5 = (d, n) => new Date(Date.parse(d) + n * DAY6).toISOString().slice(0, 10);
-    vnDay7 = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
+    init_vn_date();
+    DAY7 = 864e5;
+    addDays5 = (d, n) => new Date(Date.parse(d) + n * DAY7).toISOString().slice(0, 10);
+    vnDay7 = (iso) => VN_DAY_FMT.format(new Date(iso));
     cached4 = unstable_cache(async (a) => computeFromDb(a), ["spu-winflags", "v3"], { tags: [TAG.spuData], revalidate: 21600 });
     EMPTY_WIN = { wt: /* @__PURE__ */ new Set(), order: /* @__PURE__ */ new Set() };
     rollingCached = unstable_cache(async (a) => {
@@ -3467,6 +3734,7 @@ var init_spu_query = __esm({
     init_channel_market();
     init_video_win_data();
     init_spu_tracking();
+    init_vn_date();
     spuReadMode = () => process.env.SPU_READ_MODE === "legacy" ? "legacy" : "sql";
   }
 });
@@ -3532,7 +3800,7 @@ function dashLegacy(rows, q) {
 async function dashFromSql(d, q) {
   const accounts = await getAccounts();
   const chan = new Map(accounts.map((a) => [a.id, a]));
-  const vnDay8 = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
+  const vnDay8 = (iso) => VN_DAY_FMT.format(new Date(iso));
   const PLATFORM2 = { facebook: "FB", instagram: "IG", tiktok: "TT" };
   const items = d.alerts.top_videos.map((t) => {
     const ch = chan.get(t.channel_id);
@@ -3587,6 +3855,7 @@ var init_spu_dash = __esm({
     init_spu_query();
     init_spu_tracking();
     init_spu_videos();
+    init_vn_date();
     DASH_GROUPS = [["SPU Active", "var(--ink-1)"], ["SPU c\xF2n h\xE0ng", "var(--good)"], ["SPU b\xE1n ch\u1EADm", "var(--warn-ink)"], ["SPU t\u1ED3n x\u1EA5u", "var(--bad)"], ["SPU b\xE1n ch\u1EA1y", "var(--star)"]];
     dashRpcParams = (q) => ({
       today: q.today,
@@ -3631,7 +3900,7 @@ async function refreshSpuSummaryRun() {
   const t0 = Date.now();
   const db = sb.sales();
   const probe = await db.from("spu_summary_meta").select("run_id").eq("id", 1).maybeSingle();
-  if (probe.error) return { ok: false, error: isMissing(probe.error) ? MIGRATION_MSG : probe.error.message };
+  if (probe.error) return { ok: false, error: isMissing2(probe.error) ? MIGRATION_MSG : probe.error.message };
   const today = todayVN();
   void refreshTeamLines().catch(() => null);
   let useSql = process.env.SPU_VIDEO_SOURCE !== "posts";
@@ -3660,7 +3929,7 @@ async function refreshSpuSummaryRun() {
       const error = await insert(table, data);
       if (error) {
         await Promise.all(["spu_summary", "spu_sales_daily", "spu_video_daily"].map((t) => db.from(t).delete().eq("run_id", runId)));
-        return { ok: false, error: isMissing(error) ? MIGRATION_MSG : `Ghi ${table} l\u1ED7i: ${error.message}` };
+        return { ok: false, error: isMissing2(error) ? MIGRATION_MSG : `Ghi ${table} l\u1ED7i: ${error.message}` };
       }
     }
     if (useSql) {
@@ -3696,11 +3965,11 @@ async function refreshSpuSummaryRun() {
       skus: meta.skus,
       team_qty: meta.teamQty
     }).eq("id", 1);
-    if (e2) return { ok: false, error: isMissing(e2) ? MIGRATION_MSG : `Chuy\u1EC3n l\u01B0\u1EE3t l\u1ED7i: ${e2.message}` };
+    if (e2) return { ok: false, error: isMissing2(e2) ? MIGRATION_MSG : `Chuy\u1EC3n l\u01B0\u1EE3t l\u1ED7i: ${e2.message}` };
     await Promise.all(["spu_summary", "spu_sales_daily", "spu_video_daily"].map((t) => db.from(t).delete().neq("run_id", runId)));
   } catch (e) {
     const err = e;
-    return { ok: false, error: isMissing(err) ? MIGRATION_MSG : err.message ?? "L\u1ED7i kh\xF4ng r\xF5" };
+    return { ok: false, error: isMissing2(err) ? MIGRATION_MSG : err.message ?? "L\u1ED7i kh\xF4ng r\xF5" };
   }
   bustSoft(TAG.spuData);
   try {
@@ -3733,7 +4002,7 @@ async function checkSpuSummary() {
       fetchAll((a, b) => db.from("v_spu_sales_daily").select("qty").order("code").order("day").order("team").range(a, b)),
       fetchAll((a, b) => db.from("v_spu_video_daily").select("videos, views").order("code").order("day").order("channel_id").range(a, b))
     ]);
-    if (em) return { error: isMissing(em) ? MIGRATION_MSG : em.message };
+    if (em) return { error: isMissing2(em) ? MIGRATION_MSG : em.message };
     const n = (v) => Number(v ?? 0);
     const lines = [
       ["S\u1ED1 SPU", rows.length, sum.length],
@@ -3747,7 +4016,7 @@ async function checkSpuSummary() {
     return { ok: lines.every((l) => l.ok), refreshedAt: m?.refreshed_at ?? null, lines };
   } catch (e) {
     const err = e;
-    return { error: isMissing(err) ? MIGRATION_MSG : err.message ?? "L\u1ED7i kh\xF4ng r\xF5" };
+    return { error: isMissing2(err) ? MIGRATION_MSG : err.message ?? "L\u1ED7i kh\xF4ng r\xF5" };
   }
 }
 async function summaryNeedsRefresh() {
@@ -3755,8 +4024,10 @@ async function summaryNeedsRefresh() {
     const { data: meta } = await sb.sales().from("spu_summary_meta").select("refreshed_at").limit(1).maybeSingle();
     if (!meta?.refreshed_at) return { yes: true, reason: "ch\u01B0a l\xE0m m\u1EDBi l\u1EA7n n\xE0o" };
     if (await postsChangedSinceSummary()) return { yes: true, reason: "b\xE0i g\u1EAFn m\xE3 \u0111\xE3 \u0111\u1ED5i k\u1EC3 t\u1EEB l\u1EA7n l\xE0m m\u1EDBi" };
-    const { data: runs } = await sb.core().from("sync_runs").select("job").in("job", ["catalog", "sales", "retag", "videos_api"]).eq("status", "success").gt("finished_at", meta.refreshed_at).limit(1);
+    const { data: runs } = await sb.core().from("sync_runs").select("job").in("job", ["catalog", "retag", "videos_api"]).eq("status", "success").gt("finished_at", meta.refreshed_at).limit(1);
     if (runs?.length) return { yes: true, reason: `b\u01B0\u1EDBc \u0111\u1ED3ng b\u1ED9 "${runs[0].job}" xong sau l\u1EA7n l\xE0m m\u1EDBi` };
+    const { data: imp } = await sb.sales().from("imported_order_lines").select("updated_at").gt("updated_at", meta.refreshed_at).limit(1);
+    if (imp?.length) return { yes: true, reason: "\u0111\xE3 nh\u1EADp file s\u1ED1 b\xE1n sau l\u1EA7n l\xE0m m\u1EDBi" };
     return { yes: false, reason: "ch\u01B0a c\xF3 g\xEC \u0111\u1ED5i k\u1EC3 t\u1EEB l\u1EA7n l\xE0m m\u1EDBi" };
   } catch {
     return { yes: true, reason: "kh\xF4ng ki\u1EC3m tra \u0111\u01B0\u1EE3c n\xEAn l\xE0m m\u1EDBi cho ch\u1EAFc" };
@@ -3797,7 +4068,7 @@ function scheduleSpuSummaryRefresh() {
     void run();
   }
 }
-var CHUNK, MIGRATION_MSG, isMissing, running2, again;
+var CHUNK, MIGRATION_MSG, isMissing2, running2, again;
 var init_spu_summary = __esm({
   "src/lib/spu-summary.ts"() {
     "use strict";
@@ -3813,7 +4084,7 @@ var init_spu_summary = __esm({
     init_system_log();
     CHUNK = 1e3;
     MIGRATION_MSG = "Ch\u01B0a ch\u1EA1y migration 059 trong Supabase (b\u1EA3ng t\u1ED5ng h\u1EE3p SPU ch\u01B0a c\xF3)";
-    isMissing = (e) => !!e && (e.code === "42P01" || e.code === "PGRST205" || /spu_summary|spu_sales_daily|spu_video_daily/.test(e.message ?? ""));
+    isMissing2 = (e) => !!e && (e.code === "42P01" || e.code === "PGRST205" || /spu_summary|spu_sales_daily|spu_video_daily/.test(e.message ?? ""));
     running2 = false;
     again = false;
   }
@@ -3826,7 +4097,8 @@ __export(index_exports, {
   extractHashtags: () => extractHashtags,
   retagPosts: () => retagPosts,
   setupChannels: () => setupChannels,
-  syncAll: () => syncAll
+  syncAll: () => syncAll,
+  syncEvaluate: () => syncEvaluate
 });
 module.exports = __toCommonJS(index_exports);
 function toNumber(v) {
@@ -4118,73 +4390,6 @@ async function withRetry2(run, tries = 3) {
     await new Promise((r) => setTimeout(r, 2e3 * n));
   }
 }
-async function fetchSalesRows(since) {
-  const out = [];
-  const today = isoDate(/* @__PURE__ */ new Date());
-  for (let from = since; from <= today; ) {
-    const next = isoDate(new Date(Date.parse(from) + 90 * DAY_MS8));
-    const last = next > today;
-    if (salesApiEnabled()) {
-      out.push(...await fetchApiSales(from, last ? null : next));
-      if (last) break;
-      from = next;
-      continue;
-    }
-    const call3 = (fn) => withRetry2(() => supabaseOrders().rpc(fn, { p_since: from, p_until: last ? null : next }));
-    const missingFn = (e) => !!e && /PGRST202|Could not find the function/i.test(`${e.code ?? ""} ${e.message ?? ""}`);
-    let { data, error } = await call3("fb_product_daily_qty_json");
-    if (missingFn(error)) ({ data, error } = await call3("fb_product_daily_sales_json"));
-    if (error) {
-      if (/PGRST202|Could not find the function/i.test(`${error.code ?? ""} ${error.message ?? ""}`)) return fetchSalesRowsPaged(since);
-      throw error;
-    }
-    out.push(...data ?? []);
-    if (last) break;
-    from = next;
-  }
-  return out;
-}
-async function fetchSalesRowsPaged(since) {
-  const all = [];
-  for (let from = 0; ; from += 1e3) {
-    const { data, error } = await withRetry2(() => supabaseOrders().rpc("fb_product_daily_sales", { p_since: since }).order("sale_date").order("product_code").order("page_id").order("channel").range(from, from + 999));
-    if (error) throw error;
-    all.push(...data);
-    if (data.length < 1e3) break;
-  }
-  return all;
-}
-async function syncSales(days) {
-  const since = isoDate(new Date(Date.now() - days * DAY_MS8));
-  const all = await fetchSalesRows(since);
-  const { data: ttChannels } = await sb.social().from("channels").select("id, name").eq("platform", "tiktok").eq("is_active", true);
-  const ttByName = new Map((ttChannels ?? []).map((c) => [normTikTokName(c.name), c.id]));
-  const matched = /* @__PURE__ */ new Map();
-  const resolvePage = (pid) => {
-    if (!pid.startsWith(TT_NAME_PREFIX)) return pid;
-    const id = ttByName.get(pid.slice(TT_NAME_PREFIX.length));
-    if (id) matched.set(pid, id);
-    return id ?? pid;
-  };
-  const rows = all.map((r) => ({
-    code: r.product_code,
-    date: r.sale_date,
-    page_id: resolvePage(r.page_id ?? ""),
-    channel: r.channel ?? "khac",
-    qty_sold: r.qty_sold,
-    qty_returned: r.qty_returned
-  }));
-  for (const [key, id] of matched) {
-    await sb.sales().from("daily_sales").update({ page_id: id }).eq("page_id", key).lt("date", since);
-    const { error } = await sb.sales().from("daily_sales").delete().eq("page_id", key).gte("date", since);
-    if (error) throw error;
-  }
-  for (let i = 0; i < rows.length; i += 1e3) {
-    const { error } = await sb.sales().from("daily_sales").upsert(rows.slice(i, i + 1e3));
-    if (error) throw error;
-  }
-  return rows.length;
-}
 async function syncCatalog() {
   const all = salesApiEnabled() ? await fetchApiCatalog() : [];
   for (let from = 0; !salesApiEnabled(); from += 1e3) {
@@ -4294,15 +4499,15 @@ async function syncAllRun({ days = 3, postDays = 30, budgetMs = 19e4, concurrenc
   const step = async (job, label, fn, channelId = null, report = true) => {
     const startedAt = /* @__PURE__ */ new Date();
     try {
-      const msg = await fn();
-      await log(job, channelId, "success", msg, startedAt);
-      if (report) results.push({ account: label, ok: true, message: msg });
+      const msg2 = await fn();
+      await log(job, channelId, "success", msg2, startedAt);
+      if (report) results.push({ account: label, ok: true, message: msg2 });
     } catch (e) {
       await log(job, channelId, "error", errMsg(e), startedAt);
       results.push({ account: label, ok: false, message: errMsg(e) });
     }
   };
-  const lastHeavy = await sb.core().from("sync_runs").select("finished_at").eq("job", "evaluate").eq("status", "success").order("finished_at", { ascending: false }).limit(1).maybeSingle();
+  const lastHeavy = await sb.core().from("sync_runs").select("finished_at").eq("job", "retag").eq("status", "success").order("finished_at", { ascending: false }).limit(1).maybeSingle();
   const lastHeavyAt = lastHeavy.data?.finished_at ? Date.parse(lastHeavy.data.finished_at) : 0;
   const runHeavy = heavy === true || heavy === "auto" && Date.now() - lastHeavyAt > heavyEveryMin * 6e4;
   if (runHeavy) {
@@ -4406,22 +4611,13 @@ async function syncAllRun({ days = 3, postDays = 30, budgetMs = 19e4, concurrenc
   }
   if (process.env.ORDERS_SUPABASE_URL) {
     await step("catalog", "Danh m\u1EE5c s\u1EA3n ph\u1EA9m", async () => `${await syncCatalog()} m\xE3 s\u1EA3n ph\u1EA9m`, null, false);
-    await step("sales", "S\u1ED1 b\xE1n (Qlydonhang)", async () => {
-      const { count } = await sb.sales().from("daily_sales").select("*", { count: "exact", head: true });
-      return `${await syncSales(count ? Math.max(days, 30) : 365)} d\xF2ng s\u1ED1 b\xE1n`;
-    });
   }
   await step("retag", "T\xE1ch hashtag", async () => `${await retagPosts()} b\xE0i c\u1EADp nh\u1EADt nh\xE3n`, null, false);
   await step("old_posts", "L\xE0m m\u1EDBi b\xE0i c\u0169 g\u1EAFn m\xE3", async () => {
-    const budget = Math.min(7e4, 285e3 - (Date.now() - startedMs) - 45e3);
+    const budget = Math.min(7e4, 285e3 - (Date.now() - startedMs) - 2e4);
     if (budget < 8e3) return "b\u1ECF qua (h\u1EBFt th\u1EDDi gian) \u2014 l\xE0m \u1EDF l\u1EA7n sau";
     return refreshCodedPosts({ maxPosts: 600, budgetMs: budget, olderThanDays: postDays, staleHours: 20 });
   }, null, false);
-  await step("evaluate", "\u0110\xE1nh gi\xE1 t\u1EF1 \u0111\u1ED9ng", async () => {
-    const r = await evaluateAll();
-    return `${r.evaluated} m\xE3 \u0111\u01B0\u1EE3c \u0111\xE1nh gi\xE1${r.created ? `, t\u1EF1 t\u1EA1o ${r.created} m\u1EABu` : ""}`;
-  });
-  await step("metrics", "K\xE9o s\u1ED1 li\u1EC7u m\u1EABu R&D", refreshProductMetrics);
   bustSoft(TAG.spuData);
   void Promise.resolve().then(() => (init_spu_summary(), spu_summary_exports)).then((m) => m.scheduleSpuSummaryRefresh()).catch(() => {
   });
@@ -4430,7 +4626,68 @@ async function syncAllRun({ days = 3, postDays = 30, budgetMs = 19e4, concurrenc
   pingRnd();
   return results;
 }
-var DAY_MS8, MAX_RANGE_DAYS, metricDate, isoDate, SYNC_LOCK, SYNC_LOCK_TTL_MS;
+async function syncEvaluate({ minAgeMin = 0, only } = {}) {
+  if (minAgeMin > 0 && only !== "metrics") {
+    const { data: last } = await sb.core().from("sync_runs").select("finished_at").eq("job", "evaluate").eq("status", "success").order("finished_at", { ascending: false }).limit(1).maybeSingle();
+    const at2 = last?.finished_at ? Date.parse(last.finished_at) : 0;
+    if (at2 && Date.now() - at2 < minAgeMin * 6e4) return [{ account: "\u0110\xE1nh gi\xE1", ok: true, message: `B\u1ECF qua \u2014 v\u1EEBa ch\u1EA5m c\xE1ch \u0111\xE2y ${Math.round((Date.now() - at2) / 6e4)} ph\xFAt` }];
+  }
+  const { data: cur } = await sb.core().from("settings").select("value").eq("key", EVAL_LOCK).maybeSingle();
+  const at = Number(cur?.value?.at ?? 0);
+  if (at && Date.now() - at < EVAL_LOCK_TTL_MS) return [{ account: "\u0110\xE1nh gi\xE1", ok: false, message: "\u0110ang c\xF3 m\u1ED9t l\u1EA7n ch\u1EA5m kh\xE1c ch\u1EA1y" }];
+  await sb.core().from("settings").upsert({ key: EVAL_LOCK, value: { at: Date.now(), step: only ?? "all" } });
+  const results = [];
+  const t0 = Date.now();
+  const timeline = [];
+  const mark = (step2) => {
+    timeline.push(`${((Date.now() - t0) / 1e3).toFixed(1)}s ${step2}`);
+    return sb.core().from("settings").upsert({ key: "evaluate_progress", value: { step: step2, at: (/* @__PURE__ */ new Date()).toISOString(), since_ms: Date.now() - t0, timeline } });
+  };
+  const step = async (job, label, fn) => {
+    const startedAt = /* @__PURE__ */ new Date();
+    await mark(`${job}:start`);
+    try {
+      let retried = "";
+      const msg2 = await retryOnBusy(fn, {
+        waitMs: 3e4,
+        canRetry: () => Date.now() - t0 < 15e4,
+        onRetry: (e) => {
+          retried = ` (ch\u1EA1y l\u1EA1i sau l\u1ED7i: ${errMsg(e)})`;
+          return mark(`${job}:retry`);
+        }
+      });
+      await log(job, null, "success", msg2 + retried, startedAt);
+      results.push({ account: label, ok: true, message: msg2 + retried });
+    } catch (e) {
+      await log(job, null, "error", errMsg(e), startedAt);
+      results.push({ account: label, ok: false, message: errMsg(e) });
+    }
+    await mark(`${job}:done`);
+  };
+  let beat = 0;
+  const heartbeat = setInterval(() => {
+    const m = process.memoryUsage();
+    void Promise.resolve(sb.core().from("settings").upsert({ key: "evaluate_heartbeat", value: { n: ++beat, at: (/* @__PURE__ */ new Date()).toISOString(), elapsed_s: Math.round((Date.now() - t0) / 1e3), rss_mb: Math.round(m.rss / 1048576), heap_mb: Math.round(m.heapUsed / 1048576), step: timeline[timeline.length - 1] ?? null, only: only ?? "all" } })).then(() => void 0, () => void 0);
+  }, 5e3);
+  try {
+    if (only !== "metrics") await step("evaluate", "\u0110\xE1nh gi\xE1 t\u1EF1 \u0111\u1ED9ng", async () => {
+      const r = await evaluateAll((st) => mark(`evaluate:${st}`));
+      return `${r.evaluated} m\xE3 \u0111\u01B0\u1EE3c \u0111\xE1nh gi\xE1${r.created ? `, t\u1EF1 t\u1EA1o ${r.created} m\u1EABu` : ""}`;
+    });
+    if (only !== "evaluate") await step("metrics", "K\xE9o s\u1ED1 li\u1EC7u m\u1EABu R&D", refreshProductMetrics);
+    if (only !== "evaluate") {
+      bustSoft(TAG.spuData);
+      void Promise.resolve().then(() => (init_spu_summary(), spu_summary_exports)).then((m) => m.scheduleSpuSummaryRefresh()).catch(() => {
+      });
+      pingRnd();
+    }
+    return results;
+  } finally {
+    clearInterval(heartbeat);
+    await sb.core().from("settings").delete().eq("key", EVAL_LOCK);
+  }
+}
+var DAY_MS8, MAX_RANGE_DAYS, metricDate, isoDate, SYNC_LOCK, SYNC_LOCK_TTL_MS, EVAL_LOCK, EVAL_LOCK_TTL_MS;
 var init_index = __esm({
   "src/lib/sync/index.ts"() {
     init_server_only();
@@ -4440,6 +4697,7 @@ var init_index = __esm({
     init_metrics();
     init_platforms();
     init_admin();
+    init_paging();
     init_api_videos();
     init_engine();
     init_token();
@@ -4450,7 +4708,6 @@ var init_index = __esm({
     init_sales_api();
     init_tiktok();
     init_youtube();
-    init_name();
     init_snapshots();
     DAY_MS8 = 864e5;
     MAX_RANGE_DAYS = 90;
@@ -4458,6 +4715,8 @@ var init_index = __esm({
     isoDate = (d) => d.toISOString().slice(0, 10);
     SYNC_LOCK = "sync_lock";
     SYNC_LOCK_TTL_MS = 6 * 6e4;
+    EVAL_LOCK = "evaluate_lock";
+    EVAL_LOCK_TTL_MS = 6 * 6e4;
   }
 });
 init_index();
@@ -4467,6 +4726,7 @@ init_index();
   extractHashtags,
   retagPosts,
   setupChannels,
-  syncAll
+  syncAll,
+  syncEvaluate
 });
 //# sourceMappingURL=sync-bundle.cjs.map

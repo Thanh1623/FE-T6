@@ -7,6 +7,7 @@
   --warn:#c25e0a; --warn-ink:#7a5200; --warn-soft:#fff4dc;
   --font:-apple-system,BlinkMacSystemFont,"Helvetica Neue","Segoe UI",Tahoma,"PingFang SC","Microsoft Yahei",Arial,sans-serif;
   --shadow:0 1px 2px rgba(11,11,11,.06);
+  --th-bg:#f4eedf; --row-hover:#faf7ef;   /* trang này luôn nền sáng: không nhận màu bảng của giao diện tối */
   color-scheme:light;
 }
 .qlhn, .qlhn *{box-sizing:border-box}
@@ -273,6 +274,35 @@
 .qlhn .rk{color:var(--mute);width:28px}
 .qlhn .tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .qlhn .tools input[type=search]{font:400 13px var(--font);border:1px solid var(--line);border-radius:4px;padding:5px 10px;min-width:220px;background:#fff;color:var(--ink)}
+.qlhn .tools .acts{display:flex;gap:10px;align-items:center;min-width:0}
+/* một hàng: bộ lọc co lại và cuộn ngang trong khung của nó khi màn hẹp; ô tìm + nút xuất giữ nguyên bên phải */
+.qlhn .tools.one{flex-wrap:nowrap}
+.qlhn .tools.one>.seg{flex:0 1 auto;min-width:0;overflow-x:auto;scrollbar-width:thin}
+.qlhn .tools.one>.seg button{flex:0 0 auto;padding:5px 9px;white-space:nowrap}
+.qlhn .tools.one .acts{margin-left:auto;flex:0 0 auto}
+.qlhn .tools.one input[type=search]{width:200px;min-width:0}
+.qlhn .tools .xls{border:1px solid var(--line);background:var(--card);border-radius:4px;padding:5px 12px;font:600 13px/20px var(--font);color:var(--good);cursor:pointer;white-space:nowrap}
+.qlhn .tools .xls:hover{border-color:var(--ok);background:var(--ok-soft)}
+.qlhn .tools .xls:disabled{opacity:.5;cursor:default}
+/* Ô số bấm được (Thống kê SPU): chip nhỏ, bấm mở bảng mã đơn hàng */
+.qlhn .oc{border:0;background:var(--soft,#f0efe8);color:var(--ink);font:600 13px/20px var(--font);padding:0 9px;border-radius:4px;cursor:pointer;text-decoration:none;display:inline-block}
+.qlhn .oc:hover{background:#dbe8f8;color:#1d5fb0}
+.qlhn .oc-b{font-weight:700}
+.qlhn .oc-warn{background:var(--warn-soft);color:var(--warn-ink)}
+.qlhn .oc-lnk{color:#1d5fb0}
+.qlhn.ordpop{position:fixed;z-index:60;width:268px;min-width:0;background:var(--card,#fff);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 28px rgba(11,11,11,.22);padding:10px 12px;font:13px/20px var(--font)}
+.qlhn.ordpop .oph{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;line-height:18px;font-weight:700;color:var(--mute);padding-bottom:6px}
+.qlhn.ordpop .oph button{border:0;background:none;font-size:18px;line-height:1;cursor:pointer;color:var(--mute)}
+.qlhn.ordpop table{width:100%;min-width:0;border-collapse:collapse;font-size:13px}
+.qlhn.ordpop th{text-align:left;text-transform:none;letter-spacing:0;font-size:13px;line-height:20px;font-weight:700;color:var(--ink);padding:6px 0;background:none;border-radius:0;border-bottom:1px solid var(--line)}
+.qlhn.ordpop td{padding:5px 0;font-size:13px;line-height:20px;border-bottom:1px solid var(--grid,#eee);vertical-align:middle}
+.qlhn.ordpop th.n,.qlhn.ordpop td.n{text-align:right}
+.qlhn.ordpop .ol{border:0;background:none;padding:0;font:600 13px var(--font);color:#1d6fe0;cursor:pointer}
+.qlhn.ordpop .ol:hover{text-decoration:underline}
+.qlhn.ordpop .opp{display:flex;justify-content:center;align-items:center;gap:4px;padding-top:8px}
+.qlhn.ordpop .opp button{min-width:28px;height:28px;border:0;border-radius:50%;background:none;font:600 13px var(--font);cursor:pointer;color:var(--ink2)}
+.qlhn.ordpop .opp button.on{background:#1d6fe0;color:#fff}
+.qlhn.ordpop .opp button:disabled{opacity:.35;cursor:default}
 .qlhn td.nmc{max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .qlhn .dt th.srt,.qlhn .dt th{white-space:nowrap}
 /* Nút sắp xếp luôn hiện (giống bảng Theo dõi hiệu quả SPU): ↕ khi chưa sắp xếp, ▲ / ▼ + chữ xanh khi đang sắp xếp theo cột đó */
@@ -409,3 +439,35 @@
 .qlhn #p-detail .scroll>table tbody>tr:nth-child(even):not(.push-open):not(.push-detail):not(.sep)>td{background:#fbfaf6}
 .qlhn #p-detail .scroll>table tfoot td{border-color:#d9d7cc;border-radius:0 !important}
 .qlhn #p-detail .agebox>table{border:1px solid #bfb89d;border-radius:2px;box-shadow:0 1px 3px rgba(60,50,20,.12)}
+
+/* ===== ĐIỆN THOẠI: mọi khối nằm gọn trong bề ngang máy; bảng rộng cuộn NGAY TRONG thẻ của nó (trước đây bảng đẩy cả trang tràn ngang, lộ nền tối) ===== */
+@media (max-width:63.99rem){
+.qlhn{max-width:100%;overflow-x:clip}
+.qlhn .top,.qlhn .filter{position:static;backdrop-filter:none}
+.qlhn .top-in{padding:10px 10px;gap:8px}
+.qlhn .top-in>.seg{width:100%}
+.qlhn .top-in>.seg button{flex:1}
+.qlhn .wrap{padding:10px 10px 24px;gap:12px}
+.qlhn .panel{gap:12px;min-width:0}
+.qlhn .hero,.qlhn .cols,.qlhn .pair,.qlhn .trio,.qlhn .alerts,.qlhn .costgrid,.qlhn .urgent{grid-template-columns:minmax(0,1fr)}
+.qlhn .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.qlhn .stack{min-width:0}
+.qlhn .card{padding:12px;min-width:0;max-width:100%;overflow-x:auto}
+.qlhn .scroll{max-width:100%;margin:0;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.qlhn td{font-size:13px;line-height:19px;padding:7px 8px}
+.qlhn th{padding:5px 8px}
+.qlhn .filter{gap:8px}
+.qlhn .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
+.qlhn .seg button,.qlhn .seg a{white-space:nowrap;flex:0 0 auto}
+.qlhn .filter>.seg{width:100%}
+.qlhn .range{width:100%}
+.qlhn .range input,.qlhn .range select{flex:1;min-width:0;min-height:40px}
+.qlhn .fnote{margin-left:0}
+.qlhn .agebox{flex-wrap:wrap}
+.qlhn .agebox table{flex:1 1 100%}
+.qlhn .agebox .donutbox{margin:0 auto}
+.qlhn .tools.one{flex-wrap:wrap}
+.qlhn .tools.one>.seg{flex:1 1 100%}
+.qlhn .tools .acts{flex:1 1 100%}
+.qlhn .tools .acts input[type=search]{flex:1 1 0;width:auto;min-width:0}
+}

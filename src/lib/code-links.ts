@@ -4,13 +4,14 @@ import { loadDailySales } from "@/lib/daily-sales";
 import { isRndEditor, type CurrentUser } from "@/lib/session";
 import { isTestCode } from "@/lib/tags";
 import { spuOf } from "@/lib/spu-code";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 
 // Liên kết Mã SPU test (luồng Media, T10001) ↔ Mã SPU thương mại (Sapo, N0123) — migration 035.
 // Mã test giữ nguyên làm mã của mẫu; liên kết chỉ nói "bài gắn #N0123 thuộc mẫu này" và đặt ngày mở bán:
 //   trước ngày mở bán = giai đoạn test · từ ngày mở bán = giai đoạn thương mại. Luồng R&D không dùng (R&D gắn thẳng mã SPU).
 export type CodeLink = { id: string; product_id: string; test_code: string; sku_code: string; launch_date: string; note: string | null; created_at: string };
 
-const vnDate = (iso: string | Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
+const vnDate = (iso: string | Date) => VN_DAY_FMT.format(new Date(iso));
 const SKU_SHAPE = /^[A-Z]{1,4}[0-9]{3,}$/;
 
 // Bảng chưa tạo (chưa chạy migration 035) → coi như chưa có liên kết nào, không làm hỏng trang / lượt đánh giá

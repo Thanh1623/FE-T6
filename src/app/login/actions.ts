@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { isNextNavigationError } from "@/lib/action-result";
 import { formStr } from "@/lib/form-str";
 import { supabaseAuth } from "@/lib/supabase/server";
 import { sb } from "@/lib/supabase/admin";
@@ -23,6 +24,10 @@ export async function login(form: FormData) {
     const token = data.session?.access_token;
     if (!token) { await auth.auth.signOut(); redirect("/login?error=1"); }
     const base = nestApiUrl();
+    if (!base) {
+      await auth.auth.signOut();
+      redirect("/login?error=busy");
+    }
     try {
       // Timeout: Vercel retry cùng token Turnstile (1 lần) → lỗi captcha giả. Source cũ không gọi Nest.
       const res = await fetch(`${base}/api/me/gate`, {
@@ -36,7 +41,9 @@ export async function login(form: FormData) {
         await auth.auth.signOut();
         redirect(gate.status === "pending" ? "/login?error=pending" : "/login?error=locked");
       }
-    } catch {
+    } catch (e) {
+      if (isNextNavigationError(e)) throw e;
+      console.error("[login] me/gate", e);
       await auth.auth.signOut();
       redirect("/login?error=busy");
     }

@@ -1,1 +1,1 @@
-export { localQlhnPage, localQlhnLines } from "../../../src/lib/qlhn-page";
+export { localQlhnPage, localQlhnLines, localQlhnLinesView } from "../../../src/lib/qlhn-page";

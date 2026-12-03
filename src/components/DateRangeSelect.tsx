@@ -52,7 +52,7 @@ export default function DateRangeSelect({ range, from, to, onPick, compact }: {
   const apply = () => { if (cur.from && cur.to) { setOpen(false); onPick("custom", cur.from, cur.to); } };
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="date-select flex flex-wrap items-center gap-2">
       <div ref={ref} className="relative">
         <button type="button" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen((o) => !o)}
           className={compact
@@ -93,7 +93,7 @@ export default function DateRangeSelect({ range, from, to, onPick, compact }: {
         )}
       </div>
 
-      {!compact && <div className={`flex h-[34px] items-center gap-1 rounded-lg border bg-surface px-1.5 text-sm transition ${dirty ? "border-accent ring-2 ring-accent/15" : cur.range === "custom" ? "border-accent/50" : "border-line"}`}>
+      {!compact && <div className={`date-inputs flex h-[34px] items-center gap-1 rounded-lg border bg-surface px-1.5 text-sm transition ${dirty ? "border-accent ring-2 ring-accent/15" : cur.range === "custom" ? "border-accent/50" : "border-line"}`}>
         <input type="date" value={cur.from} max={cur.to} onChange={(e) => edit(e.target.value, cur.to)}
           className="h-6 rounded-md bg-transparent px-1.5 tabular-nums text-ink-1 outline-none hover:bg-grid focus:bg-grid" aria-label="Từ ngày" />
         <span className="font-semibold text-accent" aria-hidden>→</span>

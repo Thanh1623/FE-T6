@@ -20,11 +20,13 @@ export function supabaseAdmin() {
 //   sb.sales()  catalog, daily_sales             (+ rpc code_sales, code_sales_by_channel, page_sales, product_report)
 //   sb.rnd()    products, product_events, goals, kpi_templates, test_sessions, evaluations, decisions,
 //               current_decisions (view), handoffs, handoff_events
+// Biến DB_SCHEMA (vd "fbtraffic") bật chế độ MỘT schema (migration 113): cả bốn hàm dưới đây trỏ về schema đó. Không đặt = bốn schema cũ (core / social / sales / rnd).
+export const schemaOf = (legacy: string) => process.env.DB_SCHEMA?.trim() || legacy;
 export const sb = {
-  core: () => supabaseAdmin().schema("core"),
-  social: () => supabaseAdmin().schema("social"),
-  sales: () => supabaseAdmin().schema("sales"),
-  rnd: () => supabaseAdmin().schema("rnd"),
+  core: () => supabaseAdmin().schema(schemaOf("core")),
+  social: () => supabaseAdmin().schema(schemaOf("social")),
+  sales: () => supabaseAdmin().schema(schemaOf("sales")),
+  rnd: () => supabaseAdmin().schema(schemaOf("rnd")),
 };
 
 // Client đọc hệ thống đơn hàng Qlydonhang (project Supabase khác), chỉ gọi RPC đọc.

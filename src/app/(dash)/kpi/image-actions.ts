@@ -7,7 +7,6 @@ import { detectSplits, imageRows, parseProductImages, type ImageRow, type SplitG
 import { loadSkuOverrides } from "@/lib/sku-overrides";
 import { invalidateSpuRows } from "@/lib/spu-data";
 import { logged } from "@/lib/system-log";
-import { viaNest } from "@/lib/nest";
 
 export type ImageImportState = {
   ok?: boolean; error?: string; file?: string; saved?: number; names?: number; spus?: number; withoutImage?: number; badLinks?: number; totalRows?: number;
@@ -94,8 +93,8 @@ async function importProductImagesParsedRaw({ fileName, payload }: { fileName: s
 const sumImg = (r: ImageImportState) => `${r.file ?? ""} · ${(r.spus ?? 0).toLocaleString("vi-VN")} SPU, ${(r.saved ?? 0).toLocaleString("vi-VN")} có ảnh${r.splits?.length ? `, tách ${r.splits.length} SPU trùng mã` : ""}`;
 const detImg = (r: ImageImportState) => ({ file: r.file, spus: r.spus, withImage: r.saved, names: r.names, withoutImage: r.withoutImage, badLinks: r.badLinks, splits: r.splits?.length ?? 0 });
 export async function importProductImages(prev: ImageImportState, form: FormData): Promise<ImageImportState> {
-  return viaNest("IMAGE", "importProductImages", [prev, form], () => logged("import_images", ["admin", "rnd"], () => importProductImagesRaw(prev, form), sumImg, detImg));
+  return logged("import_images", ["admin", "rnd"], () => importProductImagesRaw(prev, form), sumImg, detImg);
 }
 export async function importProductImagesParsed(arg: { fileName: string; payload: string }): Promise<ImageImportState> {
-  return viaNest("IMAGE", "importProductImagesParsed", [arg], () => logged("import_images", ["admin", "rnd"], () => importProductImagesParsedRaw(arg), sumImg, detImg));
+  return logged("import_images", ["admin", "rnd"], () => importProductImagesParsedRaw(arg), sumImg, detImg);
 }

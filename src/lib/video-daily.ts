@@ -35,7 +35,16 @@ export async function refreshVideoDaily(opts: { full?: boolean } = {}): Promise<
     const d = await db.rpc("refresh_video_daily");
     if (d.error) return { ok: false, error: `refresh_video_daily: ${d.error.message}`, fact, ms: Date.now() - t0 };
     // Lượt xem tăng theo ngày (migration 101) → cột "Lượt xem" (tăng trong kỳ lọc) và "View 3N": lỗi / chưa chạy migration thì hai cột đó hiện "—", không làm hỏng lần làm mới
-    const g = await db.rpc("refresh_video_views");
+    // Hai lệnh RIÊNG (mỗi lệnh < 8 giây của kết nối API; gộp một lệnh bị "statement timeout" khi database bận): thị trường kênh trước, rồi gom view theo ngày
+    const cm = await db.rpc("refresh_channel_market");
+    if (cm.error) console.error("[video-daily] refresh_channel_market lỗi (thị trường kênh có thể cũ):", cm.error.message);
+    // Lệnh gom view hay bị "statement timeout" đúng lúc làm mới bảng tổng hợp (database đang bận) → thử lại tối đa 3 lần, cách nhau 3 / 6 giây
+    let g = await db.rpc("refresh_video_views");
+    for (let a = 1; a <= 2 && g.error && /timeout/i.test(g.error.message); a++) {
+      await new Promise((r) => setTimeout(r, 3000 * a));
+      g = await db.rpc("refresh_video_views");
+    }
+    if (g.error) console.error("[video-daily] refresh_video_views lỗi (View / View 3N sẽ không mới):", g.error.message);   // trước đây lỗi này bị nuốt im lặng → số View đứng yên từ 21/11
     return { ok: true, fact, daily: d.data, growth: g.error ? { error: g.error.message } : g.data, ms: Date.now() - t0 };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e), ms: Date.now() - t0 };
@@ -48,4 +57,25 @@ export async function checkVideoDaily() {
   if (error) return { ok: false, error: missing(error) ? "Chưa chạy migration 089" : error.message };
   const p = data as { only_old: number; only_new: number; diff_videos: number };
   return { ok: p.only_old === 0 && p.only_new === 0 && p.diff_videos === 0, ...p };
+}
+
+// Lưới an toàn: dựng lại bảng view theo ngày (video_views_daily) bằng 2 lệnh riêng, mỗi lệnh < 8 giây của kết nối API.
+// Gọi từ cron "chốt" (/api/cron/spu-summary?ifchanged=1) — 25/11/2026: lần làm mới 08:39 bị timeout khiến cột View / View 3N (K0005 hiện 29 / 0) cũ hơn cờ Win Traffic (tính trực tiếp) hơn một ngày.
+// LUÔN dựng lại, KHÔNG so "ngày lớn nhất" để quyết định: social.post_daily upsert theo (bài, ngày) nên một lượt đồng bộ sau trong CÙNG NGÀY chỉ ghi đè dòng cũ
+// (K0005: 00:05 ghi 6.963 view, 08:30 ghi 56.912 view, ngày lớn nhất không đổi) → so ngày sẽ báo "đã mới" trong khi số đã khác hẳn. Dựng lại chỉ mất ~3 giây, chạy tối đa 3 lần/ngày.
+export async function rebuildVideoViews(): Promise<{ ran: boolean; reason: string; result?: unknown }> {
+  try {
+    const db = sb.sales();
+    const [v, p] = await Promise.all([
+      db.from("video_views_daily").select("day").order("day", { ascending: false }).limit(1).maybeSingle(),
+      sb.social().from("post_daily").select("date").order("date", { ascending: false }).limit(1).maybeSingle(),
+    ]);
+    const have = (v.data?.day as string | undefined) ?? "—", src = (p.data?.date as string | undefined) ?? "—";
+    const cm = await db.rpc("refresh_channel_market");
+    if (cm.error) console.error("[video-daily] refresh_channel_market lỗi:", cm.error.message);
+    let g = await db.rpc("refresh_video_views");
+    for (let a = 1; a <= 2 && g.error && /timeout/i.test(g.error.message); a++) { await new Promise((r) => setTimeout(r, 3000 * a)); g = await db.rpc("refresh_video_views"); }
+    if (g.error) { console.error("[video-daily] lưới an toàn dựng lại view LỖI:", g.error.message); return { ran: true, reason: `dựng lại LỖI (bảng đang ở ${have}, nguồn ${src}): ${g.error.message}` }; }
+    return { ran: true, reason: `đã dựng lại (trước đó ở ${have}, nguồn ${src})`, result: g.data };
+  } catch (e) { return { ran: false, reason: e instanceof Error ? e.message : String(e) }; }
 }

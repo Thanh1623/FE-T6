@@ -3,9 +3,10 @@ import { sb } from "@/lib/supabase/admin";
 import { channelSubscribers, getVideos, listUploadIds, uploadsOf, youtubeConfigured } from "@/lib/youtube/api";
 import { dailyDelta, followDelta, type Counts } from "@/lib/tiktok/delta";
 import { snapshotPosts } from "@/lib/sync/snapshots";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 
 const DAY_MS = 86_400_000;
-const vnDay = (ms: number) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(ms));
+const vnDay = (ms: number) => VN_DAY_FMT.format(new Date(ms));
 // Kênh chưa có bài nào (mới thêm): chỉ nhập video 90 ngày gần nhất (giữ được một quý để so sánh); sau đó chỉ xem lại postDays ngày gần nhất.
 // Trước đây 400 ngày: đo thực tế 60 kênh mới (21/11/2026) = 24.937 video; 90 ngày = 7.577; 30 ngày = 2.631. 400 ngày làm tăng ~47% số bài trong social.posts, quá nặng cho database. Cần video cũ hơn của một kênh thì đặt tạm số lớn hơn rồi đồng bộ lại.
 export const YT_INITIAL_DAYS = 90;

@@ -1,5 +1,6 @@
 import "server-only";
 import { sb } from "@/lib/supabase/admin";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 
 // "Độ mới" của các bộ dữ liệu nhập tay từ file: lần nhập cuối, ngày dữ liệu phủ tới, nhịp cập nhật khuyến nghị và cảnh báo khi quá hạn.
 // Dùng ở Cài đặt (bảng độ mới) và trang Theo dõi đẩy hàng (dải cảnh báo khi tồn kho / đơn hàng quá cũ).
@@ -16,7 +17,7 @@ export type Freshness = {
 };
 
 const DAY = 86_400_000;
-const vnDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
+const vnDay = (iso: string) => VN_DAY_FMT.format(new Date(iso));
 
 // Nhịp khuyến nghị: tồn kho + đơn hàng mỗi ngày (số liệu đổi hằng ngày); đơn nhập hàng mỗi tuần (hoặc sau đợt hàng về lớn — thiếu lô thì hàng mới nhập bị tính là "cũ");
 // ảnh / tên sản phẩm mỗi tháng hoặc khi ra mẫu mới (SKU mới)

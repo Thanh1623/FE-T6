@@ -66,16 +66,20 @@ function supabaseAdmin() {
   });
   return admin;
 }
+var schemaOf = (legacy) => process.env.DB_SCHEMA?.trim() || legacy;
 var sb = {
-  core: () => supabaseAdmin().schema("core"),
-  social: () => supabaseAdmin().schema("social"),
-  sales: () => supabaseAdmin().schema("sales"),
-  rnd: () => supabaseAdmin().schema("rnd")
+  core: () => supabaseAdmin().schema(schemaOf("core")),
+  social: () => supabaseAdmin().schema(schemaOf("social")),
+  sales: () => supabaseAdmin().schema(schemaOf("sales")),
+  rnd: () => supabaseAdmin().schema(schemaOf("rnd"))
 };
+
+// src/lib/vn-date.ts
+var VN_DAY_FMT = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
 
 // src/lib/data-freshness.ts
 var DAY = 864e5;
-var vnDay = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
+var vnDay = (iso) => VN_DAY_FMT.format(new Date(iso));
 var SPEC = {
   stock: { label: "T\u1ED3n kho", cadence: "M\u1ED7i ng\xE0y", warnAfterDays: 2, why: "S\u1ED1 t\u1ED3n, h\xE0ng \u0111ang v\u1EC1 v\xE0 c\xE1c c\u1EDD T\u1ED3n x\u1EA5u / B\xE1n ch\u1EADm / H\u1EBFt h\xE0ng \u0111\u1EC1u d\u1EF1a tr\xEAn file n\xE0y." },
   orders: { label: "\u0110\u01A1n h\xE0ng (s\u1ED1 b\xE1n)", cadence: "M\u1ED7i ng\xE0y", warnAfterDays: 2, why: "S\u1ED1 b\xE1n 30 ng\xE0y, ph\xE2n lo\u1EA1i B\xE1n ch\u1EA1y / th\u01B0\u1EDDng / ch\u1EADm v\xE0 m\u1ECDi b\xE1o c\xE1o s\u1ED1 b\xE1n d\u1EF1a tr\xEAn file n\xE0y; ng\xE0y sau l\u1EA7n nh\u1EADp cu\u1ED1i thi\u1EBFu s\u1ED1." },
@@ -171,10 +175,58 @@ var TAG = {
 var normTikTokName = (s) => s.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 var TT_NAME_PREFIX = "ttn:";
 
-// src/lib/daily-sales.ts
+// src/lib/db-gate.ts
+var MAX = 3;
+var running = 0;
+var waiting = [];
+var isTimeout2 = (e) => !!e && (e.code === "57014" || /statement timeout|canceling statement/i.test(e.message ?? ""));
+async function heavyRpc(fn, retries = 1, waitMs = 1500) {
+  let res = await heavyQuery(async () => await fn());
+  for (let a = 0; a < retries && isTimeout2(res.error); a++) {
+    await new Promise((r) => setTimeout(r, waitMs * (a + 1)));
+    res = await heavyQuery(async () => await fn());
+  }
+  return res;
+}
+async function heavyQuery(fn) {
+  if (running >= MAX) await new Promise((go) => waiting.push(go));
+  else running++;
+  try {
+    return await fn();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
+  }
+}
+
+// src/lib/read-split.ts
 var DAY2 = 864e5;
-var vnDay2 = (iso) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
-var addDays = (d, n) => new Date(Date.parse(d) + n * DAY2).toISOString().slice(0, 10);
+var isMissingFunction = (e) => {
+  const x = e;
+  return !!x && (x.code === "42883" || x.code === "PGRST202" || /could not find the function/i.test(x.message ?? ""));
+};
+function spans(from, to, maxDays) {
+  const out = [];
+  for (let a = from; a < to; a += maxDays * DAY2) out.push([a, Math.min(to, a + maxDays * DAY2)]);
+  return out;
+}
+async function splitOnTimeout(from, to, depth, run) {
+  try {
+    return await run(from, to);
+  } catch (e) {
+    if (depth <= 0 || !isTimeout(e) || to - from <= DAY2) throw e;
+    const mid = from + Math.floor((to - from) / 2);
+    const a = await splitOnTimeout(from, mid, depth - 1, run);
+    return a.concat(await splitOnTimeout(mid, to, depth - 1, run));
+  }
+}
+
+// src/lib/daily-sales.ts
+var DAY3 = 864e5;
+var JOB_POOL = 4;
+var vnDay2 = (iso) => VN_DAY_FMT.format(new Date(iso));
+var addDays = (d, n) => new Date(Date.parse(d) + n * DAY3).toISOString().slice(0, 10);
 var CHANNEL_OF_SOURCE = [
   [/bao\s*hanh|bảo\s*hành/i, "bao_hanh"],
   [/tiktok\s*shop/i, "tiktok_shop"],
@@ -226,6 +278,41 @@ var chunks = (l, n) => {
   for (let i = 0; i < l.length; i += n) o2.push(l.slice(i, i + n));
   return o2;
 };
+var SPAN_DAYS = 92;
+async function loadFileSales(codes, from, to) {
+  const start = Date.parse(`${from}T00:00:00+07:00`), end = Date.parse(`${addDays(to, 1)}T00:00:00+07:00`);
+  const run = async (a, b) => {
+    const res = await heavyRpc(() => sb.sales().rpc("order_sales_json", { p_codes: codes, p_from: new Date(a).toISOString(), p_to: new Date(b).toISOString() }), 2, 1500);
+    if (res.error) throw res.error;
+    return res.data;
+  };
+  try {
+    const parts = spans(start, end, SPAN_DAYS), got = [];
+    for (let i = 0; i < parts.length; i += 3) got.push(...await Promise.all(parts.slice(i, i + 3).map(([a, b]) => splitOnTimeout(a, b, 3, run))));
+    return got.flat().map(([code, date, source, tags, status, qty, revenue]) => ({ code, date, source, tags, status, qty: Number(qty ?? 0), revenue: Number(revenue ?? 0) }));
+  } catch (e) {
+    if (!isMissingFunction(e)) throw e;
+    return loadFileLines(codes, from, to);
+  }
+}
+async function loadFileLines(codes, from, to) {
+  const read = (part, cols) => fetchAll((x, y) => {
+    let sel = sb.sales().from("imported_order_lines").select(cols).gt("price", 0).gte("ordered_at", `${from}T00:00:00+07:00`).lte("ordered_at", `${to}T23:59:59+07:00`);
+    if (part) sel = sel.in("code", part);
+    return sel.order("order_id").order("sku").range(x, y);
+  });
+  const parts = codes ? chunks(codes, 100) : [null], out = [];
+  for (let i = 0; i < parts.length; i += JOB_POOL) {
+    await Promise.all(parts.slice(i, i + JOB_POOL).map(async (part) => {
+      const rows = await read(part, "code, ordered_at, qty, price, status, source, tags").catch((e) => {
+        if (!/\btags\b.*does not exist/i.test(String(e?.message ?? ""))) throw e;
+        return read(part, "code, ordered_at, qty, price, status, source");
+      });
+      for (const l of rows) out.push({ code: l.code, date: vnDay2(l.ordered_at), source: l.source, tags: l.tags ?? null, status: l.status, qty: Number(l.qty ?? 0), revenue: Number(l.price ?? 0) * Number(l.qty ?? 0) });
+    }));
+  }
+  return out;
+}
 var salesCached = unstable_cache(
   async (q, day) => {
     void day;
@@ -255,7 +342,7 @@ async function loadDailySalesDb(q) {
   const jobs = [];
   for (const [a, b] of syncRanges) {
     for (const part of codes ? chunks(codes, 100) : [null]) {
-      jobs.push((async () => {
+      jobs.push(async () => {
         const read = (cols) => fetchAll((x, y) => {
           let sel = sb.sales().from("daily_sales").select(cols).gte("date", a).lte("date", b);
           if (part) sel = sel.in("code", part);
@@ -279,46 +366,30 @@ async function loadDailySalesDb(q) {
             returned_cost: Number(r.returned_cost ?? 0)
           });
         }
-      })());
+      });
     }
   }
+  for (let i = 0; i < jobs.length; i += JOB_POOL) await Promise.all(jobs.slice(i, i + JOB_POOL).map((run) => run()));
   if (useFile) {
-    for (const part of codes ? chunks(codes, 100) : [null]) {
-      jobs.push((async () => {
-        const lines = await fetchAll((x, y) => {
-          let sel = sb.sales().from("imported_order_lines").select("code, ordered_at, qty, price, status, source, tags").gt("price", 0).gte("ordered_at", `${fileFrom}T00:00:00+07:00`).lte("ordered_at", `${fileTo}T23:59:59+07:00`);
-          if (part) sel = sel.in("code", part);
-          return sel.order("order_id").order("sku").range(x, y);
-        }).catch(async () => {
-          return (await fetchAll((x, y) => {
-            let sel = sb.sales().from("imported_order_lines").select("code, ordered_at, qty, price, status, source").gt("price", 0).gte("ordered_at", `${fileFrom}T00:00:00+07:00`).lte("ordered_at", `${fileTo}T23:59:59+07:00`);
-            if (part) sel = sel.in("code", part);
-            return sel.order("order_id").order("sku").range(x, y);
-          })).map((l) => ({ ...l, tags: null }));
-        });
-        for (const l of lines) {
-          if (/hủy|huỷ/i.test(l.status ?? "")) continue;
-          const ch = channelOfSource(l.source), page = pageOfTags(l.tags);
-          if (!keepCh(ch) || !keepPage(page)) continue;
-          const qty = Number(l.qty ?? 0);
-          out.push({
-            code: l.code.toUpperCase(),
-            date: vnDay2(l.ordered_at),
-            page_id: page,
-            channel: ch,
-            qty_sold: qty,
-            qty_returned: 0,
-            fromFile: true,
-            revenue: Number(l.price ?? 0) * qty,
-            returned_value: 0,
-            cost: 0,
-            returned_cost: 0
-          });
-        }
-      })());
+    for (const l of await loadFileSales(codes, fileFrom, fileTo)) {
+      if (/hủy|huỷ/i.test(l.status ?? "")) continue;
+      const ch = channelOfSource(l.source), page = pageOfTags(l.tags);
+      if (!keepCh(ch) || !keepPage(page)) continue;
+      out.push({
+        code: l.code.toUpperCase(),
+        date: l.date,
+        page_id: page,
+        channel: ch,
+        qty_sold: l.qty,
+        qty_returned: 0,
+        fromFile: true,
+        revenue: l.revenue,
+        returned_value: 0,
+        cost: 0,
+        returned_cost: 0
+      });
     }
   }
-  await Promise.all(jobs);
   return out.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
 }
 

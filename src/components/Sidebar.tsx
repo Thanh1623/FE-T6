@@ -1,6 +1,8 @@
 "use client";
 
+import Image from "next/image";
 import HoverLink from "@/components/HoverLink";
+import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, use, useEffect, useState, type ReactNode } from "react";
 import { SIDEBAR_KEY } from "@/lib/theme";
@@ -15,7 +17,7 @@ function toggleMini() {
 
 import type { Role } from "@/lib/roles";
 
-type Item = { href: string; label: string; icon: IconKey; roles?: Role[]; lead?: boolean; badge?: string; keepRange?: boolean; base?: string };   // base: tiền tố đường dẫn để tô sáng
+type Item = { href: string; label: string; icon: IconKey; roles?: Role[]; lead?: boolean; badge?: string; keepRange?: boolean; base?: string; mobileOnly?: boolean };   // base: tiền tố đường dẫn để tô sáng
 
 // Biểu tượng nét mảnh hiện đại (đường vẽ kiểu Lucide, tô theo màu chữ) — thay cho emoji để đồng bộ và theo được chế độ sáng / tối
 const ICONS = {
@@ -55,6 +57,10 @@ const GROUPS: { title: string; items: Item[] }[] = [
     { href: "/sample-push", label: "Đẩy mẫu ĐVKD", icon: "send", badge: "saobien", roles: WITH_MEDIA },
     { href: "/rnd/test-codes", label: "Mã SPU test", icon: "tag", roles: ["admin", "rnd", "media"] },   // cấp mã test không trùng (luồng Media)
     { href: "/tasks", label: "Việc của tôi", icon: "tasks", badge: "tasks" },
+    // Chỉ hiện trong menu điện thoại: trên máy tính các trang này nằm ở thanh bảng R&D (điện thoại đã ẩn khỏi thanh đó cho gọn)
+    { href: "/rnd/kanban", label: "Kanban R&D", icon: "layers", roles: OFFICE, mobileOnly: true },
+    { href: "/rnd/stats", label: "Thống kê R&D", icon: "trend", roles: OFFICE, mobileOnly: true },
+    { href: "/rnd/settings", label: "Cấu hình R&D", icon: "settings", roles: OFFICE, mobileOnly: true },
   ] },
   { title: "Thống kê", items: [
     { href: "/spu", label: "Theo dõi đẩy hàng", icon: "trend", roles: WITH_MEDIA },   // thay trang Traffic cũ: tồn kho × video × lượt xem × lượng bán theo SPU
@@ -81,6 +87,12 @@ function Badge({ badges, k, active }: { badges: Promise<Record<string, number>>;
       <span className="mini-only absolute right-1.5 top-1 h-2 w-2 rounded-full bg-[var(--res-testing)]" />
     </>
   );
+}
+
+// Chấm báo trên nút "Thêm" (điện thoại): có việc đang chờ trong menu
+function TabDot({ badges }: { badges: Promise<Record<string, number>> }) {
+  const n = Object.values(use(badges)).reduce((t, v) => t + (v || 0), 0);
+  return n ? <span aria-label="Có việc đang chờ" className="absolute left-[calc(50%+8px)] top-2 h-2 w-2 rounded-full bg-[var(--res-testing)]" /> : null;
 }
 
 export default function Sidebar({ role, teamLead = false, badges, footer }: {
@@ -115,7 +127,7 @@ export default function Sidebar({ role, teamLead = false, badges, footer }: {
               {items.map((i) => {
                 const active = isActive(i.href);
                 return (
-                  <li key={i.href}>
+                  <li key={i.href} className={i.mobileOnly ? "lg:hidden" : undefined}>
                     <HoverLink href={i.keepRange ? `${i.href}${qs}` : i.href} aria-current={active ? "page" : undefined} title={i.label}
                       className={`mini-center group relative flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition-all ${
                         active ? "bg-[var(--side-active)] font-semibold text-accent " : "text-ink-2 hover:bg-[var(--side-hover)] hover:text-ink-1"}`}>
@@ -135,19 +147,42 @@ export default function Sidebar({ role, teamLead = false, badges, footer }: {
   );
 
   const brand = (
-    <HoverLink href="/" className="mini-center flex items-center gap-3 px-4 py-3.5 font-semibold">
-      <span aria-hidden className="flex h-9 w-9 flex-none items-center justify-center rounded-xl bg-gradient-to-br from-[#4f9bf0] to-[#2a78d6] text-white shadow-[0_2px_6px_rgba(42,120,214,.4)]"><Icon name="layers" size={19} /></span>
+    // Bấm logo → trang chủ (Dashboard). Trỏ thẳng tới /rnd/dashboard để không qua một lượt chuyển hướng từ "/"
+    <HoverLink href="/rnd/dashboard" aria-label="Về trang chủ (Dashboard)" onClick={() => setOpen(false)} className="mini-center flex items-center gap-3 px-4 py-3.5 font-semibold">
+      <Image src="/logo-brand.png" alt="Viễn Chí Bảo" width={44} height={44} unoptimized priority className="h-11 w-11 flex-none rounded-xl bg-white shadow-[0_1px_4px_rgba(0,0,0,.18)]" />
       <span className="mini-hide leading-tight"><span className="text-base font-bold tracking-tight">R&amp;D</span><span className="block text-xs font-normal text-ink-muted">Nghiên cứu và phát triển sản phẩm</span></span>
     </HoverLink>
   );
 
   return (
     <>
-      {/* Thanh trên — chỉ trên màn hình nhỏ */}
-      <div className="sticky top-0 z-30 flex items-center gap-3 border-b border-line bg-surface px-4 py-2.5 lg:hidden">
-        <button onClick={() => setOpen(true)} aria-label="Mở menu" className="rounded-md px-2 py-1 text-lg hover:bg-grid">☰</button>
-        <span className="flex items-center gap-2 font-semibold"><Icon name={current?.icon ?? "layers"} size={18} />{current ? (current.href === "/team" && role === "admin" ? "Quản lý team" : current.label) : "R&D"}</span>
+      {/* Thanh trên — chỉ trên màn hình nhỏ: logo (về Dashboard) + tên trang */}
+      <div className="sticky top-0 z-30 flex h-12 items-center gap-2.5 border-b border-line bg-surface px-3 lg:hidden">
+        <Link href="/rnd/dashboard" aria-label="Về trang chủ (Dashboard)" className="flex-none">
+          <Image src="/logo-brand.png" alt="Viễn Chí Bảo" width={32} height={32} unoptimized className="h-8 w-8 rounded-lg bg-white" />
+        </Link>
+        <span className="min-w-0 truncate font-semibold">{current ? (current.href === "/team" && role === "admin" ? "Quản lý team" : current.label) : "R&D"}</span>
       </div>
+
+      {/* Menu dưới đáy — chỉ trên màn hình nhỏ: 3 màn dùng nhiều nhất + "Thêm" (mở toàn bộ menu) */}
+      <nav aria-label="Menu chính" className="mobile-tabs fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-surface lg:hidden">
+        {[
+          { href: "/rnd/dashboard", label: "Dashboard", icon: "dashboard" as const, show: true, on: pathname.startsWith("/rnd/dashboard") },
+          { href: "/spu", label: "Đẩy hàng", icon: "trend" as const, show: WITH_MEDIA.includes(role), on: pathname.startsWith("/spu") },
+          { href: role === "media" ? "/rnd/media" : "/rnd", label: "Bảng R&D", icon: "gem" as const, show: WITH_MEDIA.includes(role),
+            on: (pathname === "/rnd" || pathname.startsWith("/rnd/")) && !pathname.startsWith("/rnd/dashboard") },
+        ].filter((t) => t.show).map((t) => (
+          <Link key={t.href} href={t.href} prefetch={false} onClick={() => setOpen(false)} aria-current={t.on ? "page" : undefined}
+            className={`flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-2xs ${t.on ? "font-semibold text-accent" : "text-ink-muted"}`}>
+            <Icon name={t.icon} size={22} />{t.label}
+          </Link>
+        ))}
+        <button type="button" onClick={() => setOpen(true)} aria-label="Mở toàn bộ menu" aria-expanded={open}
+          className={`relative flex h-14 flex-1 flex-col items-center justify-center gap-0.5 text-2xs ${open ? "font-semibold text-accent" : "text-ink-muted"}`}>
+          <span aria-hidden className="text-[22px] leading-[22px]">☰</span>Thêm
+          <Suspense><TabDot badges={badges} /></Suspense>
+        </button>
+      </nav>
 
       {/* Lớp mờ phía sau ngăn kéo */}
       {open && <div className="fixed inset-0 z-40 bg-black/40 lg:hidden" onClick={() => setOpen(false)} aria-hidden />}

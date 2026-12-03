@@ -1,9 +1,10 @@
+import Image from "next/image";
 import Link from "next/link";
 import PasswordInput from "@/components/PasswordInput";
 import SubmitButton from "@/components/SubmitButton";
 import TurnstileField from "@/components/TurnstileField";
-import { localRegisterTeams } from "@/lib/register-page";
 import { nestOrLocalPublic, nestRegisterEnabled } from "@/lib/nest";
+import { localRegisterTeams } from "@/lib/register-page";
 import { register } from "./actions";
 
 const SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
@@ -18,10 +19,11 @@ const input = "mt-2 w-full rounded-lg border border-line bg-page px-3 py-2 outli
 export default async function RegisterPage({ searchParams }: PageProps<"/register">) {
   const { error: raw } = await searchParams;
   const error = Array.isArray(raw) ? raw[0] : raw;
-  const { teams } = await nestOrLocalPublic(nestRegisterEnabled(), "/register/teams", localRegisterTeams);
+  const { teams } = await nestOrLocalPublic(nestRegisterEnabled(), "/register/teams", () => localRegisterTeams());
   return (
     <main className="flex min-h-screen items-center justify-center px-4">
       <form action={register} className="w-full max-w-sm rounded-xl border border-line bg-surface p-6 shadow-sm">
+        <Image src="/logo-mark.png" alt="Viễn Chí Bảo" width={64} height={64} unoptimized priority className="mx-auto mb-3 h-16 w-16 rounded-xl bg-white" />
         <h1 className="font-semibold">Đăng ký tài khoản</h1>
         <p className="mt-1 text-sm text-ink-2">Sau khi đăng ký, Quản lý sẽ duyệt và cấp quyền trước khi bạn đăng nhập được.</p>
         <input name="full_name" required autoFocus placeholder="Họ và tên" autoComplete="name" maxLength={80} className={`${input} mt-4`} />

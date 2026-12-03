@@ -26,7 +26,7 @@ function FlowCard({ code, title, info, value, color, tone = "", sub, extra, badg
   code: string; title: string; info: string; value: React.ReactNode; color: string; tone?: string; sub: React.ReactNode; extra?: React.ReactNode; badge?: React.ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 flex-col items-center rounded-md border border-[color-mix(in_srgb,var(--accent)_16%,var(--surface))] bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))] px-3 py-3 text-center">
+    <div className="flex min-w-0 flex-col items-center rounded-md border border-[color-mix(in_srgb,var(--accent)_16%,var(--surface))] bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))] px-3 py-3 text-center max-lg:px-2 max-lg:py-2">
       <div className="flex max-w-full items-center justify-center gap-1.5 text-xs text-ink-2">
         <span className="flex-none rounded-sm px-1.5 text-2xs font-bold text-white" style={{ background: `var(${color})` }}>{code}</span>
         <span className="truncate" title={title}>{title}</span><Info text={info} />{badge}
@@ -44,7 +44,7 @@ const P_COLOR: Record<Stage, string> = { p0: "--series-1", p1: "--series-7", p2:
 // P0–P6: số mẫu ĐẠT từng mốc TRONG KỲ theo ngày đạt mốc (P1 ngày duyệt, P3 ngày nhận mẫu…; kể cả mẫu sau đó bị dừng) · dòng nhỏ = đang nằm ở bước đó
 export function PCards({ stages, monthly, hrefOf }: { stages: StageCount[]; monthly: boolean; hrefOf?: (stage: Stage, here: boolean) => string }) {
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
+    <div className="grid grid-cols-2 gap-2 md:grid-cols-4 lg:gap-3 xl:grid-cols-7">
       {stages.map((s) => {
         const label = STAGE_LABELS[s.stage].replace(/^P\d · /, "");
         const goal = monthly && s.stage === "p3";
@@ -86,7 +86,7 @@ export function SCards({ win, s0, s1, winNow, rules, linkFor }: {
     <FlowCard key={code} code={code} title={title} info={info} value={value} color={color} tone={tone} sub={sub} />
   );
   return (
-    <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-5">
+    <div className="grid grid-cols-2 gap-2 lg:grid-cols-3 lg:gap-3 xl:grid-cols-5 max-lg:[&>*:first-child]:col-span-2">
       {card("S0", "SPU Active", <DL href={linkFor(null)} title={`Xem danh sách ${fmtInt(active.length)} SPU Active`}>{fmtInt(active.length)}</DL>, "--series-7", "", <><DL href={linkFor("hot")} title={`Xem ${fmtInt(hot)} SPU bán chạy`}>{fmtInt(hot)}</DL> bán chạy · <DL href={linkFor("normal")} title={`Xem ${fmtInt(normal)} SPU bán thường`}>{fmtInt(normal)}</DL> thường · <span className="text-warn-ink"><DL href={linkFor("slow")} title={`Xem ${fmtInt(slow)} SPU bán chậm`}>{fmtInt(slow)}</DL> chậm</span> · <span className="text-bad"><DL href={linkFor("bad")} title={`Xem ${fmtInt(bad)} SPU tồn xấu`}>{fmtInt(bad)}</DL> tồn xấu</span>{noStockSold > 0 && <> · <DL href={linkFor("outstock")} title={`Xem ${fmtInt(noStockSold)} SPU hết hàng có đơn`}>{fmtInt(noStockSold)}</DL> hết hàng có đơn</>}</>,
         "SPU Active: tất cả SPU còn tồn kho và SPU hết tồn nhưng có phát sinh đơn hàng trong 30 ngày. Phân loại bán chạy / bán thường / bán chậm / tồn xấu theo SL bán 30 ngày (tồn xấu chỉ tính SPU còn hàng; SPU hết hàng vẫn bán được xếp theo số bán). Nguồn: file tồn kho Sapo đã nhập + số bán. Tính mọi mã trong file (kể cả hộp, đá rời, charm — nhóm hàng Khác).")}
       {card("S1", "SPU đăng tải khai thác traffic", <DL href={linkFor("video")} title={`Xem ${fmtInt(s1.total)} SPU Active có video trong kỳ`}>{fmtInt(s1.total)}</DL>, "--series-1", "text-accent",

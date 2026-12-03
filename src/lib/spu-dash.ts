@@ -9,6 +9,7 @@ import { spuReadMode, viewFromSql, type SqlRow } from "@/lib/spu-query";
 import { viewOf, type SpuRow, type SpuRules, type View, type WinFlags } from "@/lib/spu-tracking";
 import { spuVideos, type SpuVideo } from "@/lib/spu-videos";
 import type { StockStatus } from "@/lib/spu-win";
+import { VN_DAY_FMT } from "@/lib/vn-date";
 
 // SỐ LIỆU SPU CHO DASHBOARD "Báo cáo đẩy tồn" — xem docs/KIEN-TRUC-TONG-HOP-SPU.md (đọc trước khi sửa).
 // Như lib/spu-query.ts: hai đường cho CÙNG kết quả — "sql" (hàm sales.spu_dash, migration 061) và "legacy" (tính trực tiếp từ loadSpuRows(), nguồn chân lý để đối chiếu).
@@ -80,7 +81,7 @@ export const dashRpcParams = (q: DashParams) => ({
 export async function dashFromSql(d: SqlDash, q: DashParams): Promise<Omit<DashSpu, "source">> {
   const accounts = await getAccounts();
   const chan = new Map(accounts.map((a) => [a.id, a]));
-  const vnDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(iso));
+  const vnDay = (iso: string) => VN_DAY_FMT.format(new Date(iso));
   const PLATFORM: Record<string, "FB" | "IG" | "TT"> = { facebook: "FB", instagram: "IG", tiktok: "TT" };
   const items = d.alerts.top_videos.map((t) => {
     const ch = chan.get(t.channel_id);

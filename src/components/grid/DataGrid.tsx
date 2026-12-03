@@ -70,7 +70,7 @@ function useFillHeight<T extends HTMLElement>(gap = 1) {
   // Phần tử giữ trong state (ref gọi lại) — bảng xuất hiện muộn (đổi Bảng ↔ Thư viện, tải cấu hình…) vẫn được đo, không bị bỏ sót
   const [el, setEl] = useState<T | null>(null);
   const [h, setH0] = useState<number | null>(lastFillH);
-  const setH = (v: number) => { lastFillH = v; setH0(v); };
+  const setH = (v: number | null) => { lastFillH = v; setH0(v); };
   useLayoutEffect(() => {
     if (!el) return;
     // Vị trí tuyệt đối trên trang (cộng phần đã cuộn) — đo đúng cả khi trang đang cuộn dở
@@ -90,6 +90,8 @@ function useFillHeight<T extends HTMLElement>(gap = 1) {
     };
     let raf = 0;
     const measure = () => {
+      // Điện thoại: KHÔNG ép bảng vào chiều cao màn hình (chỉ còn ~4 dòng trong một khung cuộn nhỏ) — bảng dài hết cỡ, vuốt cả trang để xem
+      if (window.matchMedia("(max-width: 63.99rem)").matches) { setH(null); return; }
       setH(Math.max(256, Math.round(window.innerHeight - (el.getBoundingClientRect().top + window.scrollY) - below() - gap)));
     };
     measure();
@@ -285,7 +287,10 @@ export default function DataGrid({ tableKey, columns: baseColumns, rows: allRows
     return [...known, ...columns.map((c) => c.key).filter((k) => !known.includes(k))];
   }, [prefs.order, columns, byKey]);
   // Mặc định xem dạng Thư viện (thẻ có ảnh) với bảng có cột ảnh; người dùng đổi sang Bảng thì nhớ lựa chọn đó
-  const isGallery = ready && (prefs.view ?? defaultView ?? (columns.some((c) => c.type === "images") ? "gallery" : "table")) === "gallery";
+  // Điện thoại: người dùng chưa chọn kiểu xem trên máy đó thì mặc định dạng thẻ (bảng nhiều cột không đọc được trên màn hẹp)
+  const phone = ready && window.matchMedia("(max-width: 63.99rem)").matches;
+  const isGallery = ready && (prefs.view ?? (phone ? "gallery" : defaultView ?? (columns.some((c) => c.type === "images") ? "gallery" : "table"))) === "gallery";
+  const [moreTools, setMoreTools] = useState(false);   // điện thoại: công cụ phụ (nhóm, cột, cỡ, xuất file, hoàn tác…) ẩn sau nút "⋯"
   const card = CARD[(ready && prefs.card) || "m"];
   // Trường ẩn / hiện tách theo kiểu xem: Bảng dùng `hidden`, Thư viện dùng `cardHidden` → bảng "Trường" luôn khớp đúng những gì đang hiện trên thẻ.
   // Chưa chỉnh lần nào: thẻ chỉ lấy các trường thường đầu tiên (theo cỡ thẻ) cho gọn, phần còn lại ẩn sẵn; số liệu lớn / huy hiệu / link / thao tác luôn hiện.
@@ -914,7 +919,7 @@ Có thể hoàn tác bằng Ctrl+Z (trừ mẫu đã có kết luận / bàn gia
         {/* Vùng chip có độ rộng CHUẨN CHUNG = bảng nhiều chip nhất (CHIP_STD, đo thực tế ở bảng Quay chụp), áp cho MỌI bảng kể cả bảng ít chip / không chip.
             Bảng KHÔNG có nút ＋ Thêm (4.75rem) hoặc KHÔNG có ô chọn tháng (9.5rem) được cộng bù vào vùng chip, để ô tìm vẫn đúng cỡ như bảng đủ nút.
             Nhờ vậy phần còn lại cho ô tìm giống nhau ở mọi tab: màn hình nhỏ → ô tìm co vừa với chuẩn đó; màn hình lớn → ô tìm dãn thêm chút (có trần). */}
-        <div className="no-scrollbar min-w-fit max-w-full overflow-x-auto" style={{ flex: `0 0.05 calc(${CHIP_STD} + ${add ? 0 : 4.75}rem + ${monthKey ? 0 : 9.5}rem)` }} role="tablist" aria-label="Trạng thái">
+        <div data-chips className="no-scrollbar min-w-fit max-w-full overflow-x-auto" style={{ flex: `0 0.05 calc(${CHIP_STD} + ${add ? 0 : 4.75}rem + ${monthKey ? 0 : 9.5}rem)` }} role="tablist" aria-label="Trạng thái">
           <div className="flex w-max items-center gap-0.5">
           {tabCol && (
             <>
@@ -956,10 +961,12 @@ Có thể hoàn tác bằng Ctrl+Z (trừ mẫu đã có kết luận / bàn gia
             <button onClick={() => setMonth(shiftMonth(month ?? thisMonth, 1))} className="h-full px-1.5 text-ink-muted hover:text-ink-1" aria-label="Tháng sau">›</button>
           </div>
         )}
-        <span className="mx-0.5 h-5 w-px bg-line" aria-hidden />
+        <span className="mx-0.5 h-5 w-px bg-line max-lg:hidden" aria-hidden />
         <button onClick={(e) => togglePanel("filter", e)} className={icoBtn(activeFilters.length > 0 || panel === "filter")} title={activeFilters.length ? `Lọc (${activeFilters.length} điều kiện)` : "Lọc"} aria-label="Lọc">
           <Ico d={ICO.filter} />{activeFilters.length > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-md bg-accent px-1 text-[10px] font-bold leading-4 text-white ring-2 ring-surface">{activeFilters.length}</span>}
         </button>
+        <button type="button" onClick={() => setMoreTools((v) => !v)} className={`${icoBtn(moreTools)} lg:hidden`} aria-expanded={moreTools} aria-label="Thêm công cụ" title="Thêm công cụ">⋯</button>
+        <span className={moreTools ? "contents" : "contents max-lg:hidden"}>
         <button onClick={(e) => togglePanel("group", e)} className={icoBtn(!!groupKey || panel === "group")} title={groupKey ? `Nhóm theo: ${byKey.get(groupKey)?.label}` : "Nhóm"} aria-label="Nhóm">
           <Ico d={ICO.group} />{groupKey && <Dot />}
         </button>
@@ -993,6 +1000,7 @@ Có thể hoàn tác bằng Ctrl+Z (trừ mẫu đã có kết luận / bàn gia
           title={adding && draftHist.length ? `Hoàn tác: ${draftHist.at(-1)!.label} (dòng đang thêm, Ctrl+Z)` : undoStack.length ? `Hoàn tác: ${undoStack.at(-1)!.label} (Ctrl+Z)` : "Hoàn tác (Ctrl+Z)"}><Ico d={ICO.undo} /></button>
         <button onClick={redo} disabled={!redoStack.length && !(adding && draftFuture.length)} className={`${icoBtn(false)} disabled:opacity-30`} aria-label="Làm lại"
           title={adding && draftFuture.length ? `Làm lại: ${draftFuture.at(-1)!.label} (dòng đang thêm, Ctrl+Y)` : redoStack.length ? `Làm lại: ${redoStack.at(-1)!.label} (Ctrl+Y)` : "Làm lại (Ctrl+Y)"}><Ico d={ICO.redo} /></button>
+        </span>
         {info && <span className="px-0.5"><InfoTip text={info} /></span>}
         {picked.size > 0 && (
           <>
