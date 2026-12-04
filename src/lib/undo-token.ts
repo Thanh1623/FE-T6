@@ -7,8 +7,9 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 
 const TTL_MS = 2 * 60 * 60 * 1000;
 const key = () => {
-  const k = process.env.SUPABASE_SECRET_KEY;
-  if (!k) throw new Error("Thiếu SUPABASE_SECRET_KEY");
+  // Không dùng SUPABASE_SECRET_KEY — Next thin không giữ service role (xem admin.ts).
+  const k = process.env.UNDO_TOKEN_SECRET?.trim() || process.env.CRON_SECRET?.trim();
+  if (!k) throw new Error("Thiếu UNDO_TOKEN_SECRET hoặc CRON_SECRET (ký token hoàn tác)");
   return `undo:${k}`;
 };
 const mac = (body: string) => createHmac("sha256", key()).update(body).digest("base64url");

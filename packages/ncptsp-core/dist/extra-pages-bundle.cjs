@@ -675,8 +675,8 @@ async function getProductInfo(codes) {
   const out = {};
   const missing = [];
   for (const c of unique) {
-    const cached2 = catalogCache.get(c);
-    if (cached2) out[c] = cached2;
+    const cached3 = catalogCache.get(c);
+    if (cached3) out[c] = cached3;
     else missing.push(c);
   }
   if (missing.length) {
@@ -1172,6 +1172,382 @@ var init_token = __esm({
   }
 });
 
+// packages/ncptsp-core/shim/next-headers.ts
+async function cookies() {
+  return {
+    getAll: () => [],
+    set: () => void 0
+  };
+}
+var init_next_headers = __esm({
+  "packages/ncptsp-core/shim/next-headers.ts"() {
+    "use strict";
+  }
+});
+
+// src/lib/nest-thin.ts
+function nestAllFromEnv(all, apiUrl) {
+  return all === "1" && !!apiUrl;
+}
+function thinPageParity(check, thin) {
+  if (check !== "2") return null;
+  if (thin) return { ok: true, via: "nest-all" };
+  return void 0;
+}
+var init_nest_thin = __esm({
+  "src/lib/nest-thin.ts"() {
+    "use strict";
+  }
+});
+
+// packages/ncptsp-core/shim/next-navigation.ts
+var next_navigation_exports = {};
+__export(next_navigation_exports, {
+  NestRedirect: () => NestRedirect,
+  redirect: () => redirect
+});
+function redirect(url) {
+  throw new NestRedirect(url);
+}
+var NestRedirect;
+var init_next_navigation = __esm({
+  "packages/ncptsp-core/shim/next-navigation.ts"() {
+    "use strict";
+    NestRedirect = class extends Error {
+      constructor(url) {
+        super("NEST_REDIRECT");
+        this.url = url;
+        this.name = "NestRedirect";
+      }
+    };
+  }
+});
+
+// src/lib/nest.ts
+var nest_exports = {};
+__export(nest_exports, {
+  asQuery: () => asQuery,
+  comparePage: () => comparePage,
+  encodeMutArgs: () => encodeMutArgs,
+  nestAccountEnabled: () => nestAccountEnabled,
+  nestAllEnabled: () => nestAllEnabled,
+  nestApiUrl: () => nestApiUrl,
+  nestGet: () => nestGet,
+  nestKpiEnabled: () => nestKpiEnabled,
+  nestMeEnabled: () => nestMeEnabled,
+  nestModuleEnabled: () => nestModuleEnabled,
+  nestMutEnabled: () => nestMutEnabled,
+  nestOrLocal: () => nestOrLocal,
+  nestOrLocalPublic: () => nestOrLocalPublic,
+  nestPost: () => nestPost,
+  nestPostsEnabled: () => nestPostsEnabled,
+  nestPublicGet: () => nestPublicGet,
+  nestPublicPost: () => nestPublicPost,
+  nestQlhnEnabled: () => nestQlhnEnabled,
+  nestQueryPath: () => nestQueryPath,
+  nestRegisterEnabled: () => nestRegisterEnabled,
+  nestRndDashboardEnabled: () => nestRndDashboardEnabled,
+  nestRndDetailEnabled: () => nestRndDetailEnabled,
+  nestRndKanbanEnabled: () => nestRndKanbanEnabled,
+  nestRndLibraryEnabled: () => nestRndLibraryEnabled,
+  nestRndMilestoneEnabled: () => nestRndMilestoneEnabled,
+  nestRndNewEnabled: () => nestRndNewEnabled,
+  nestRndSettingsEnabled: () => nestRndSettingsEnabled,
+  nestRndSourceEnabled: () => nestRndSourceEnabled,
+  nestRndStatsEnabled: () => nestRndStatsEnabled,
+  nestRndTabsEnabled: () => nestRndTabsEnabled,
+  nestRndTestCodesEnabled: () => nestRndTestCodesEnabled,
+  nestRndWorkspaceEnabled: () => nestRndWorkspaceEnabled,
+  nestSamplePushEnabled: () => nestSamplePushEnabled,
+  nestSamplePushOverviewEnabled: () => nestSamplePushOverviewEnabled,
+  nestSetupEnabled: () => nestSetupEnabled,
+  nestShellEnabled: () => nestShellEnabled,
+  nestSpuEnabled: () => nestSpuEnabled,
+  nestTasksEnabled: () => nestTasksEnabled,
+  nestTeamEnabled: () => nestTeamEnabled,
+  nestThin: () => nestThin,
+  nestTiktokEnabled: () => nestTiktokEnabled,
+  nestUsersEnabled: () => nestUsersEnabled,
+  pageParity: () => pageParity,
+  parityScrub: () => parityScrub,
+  stableJson: () => stableJson,
+  viaNest: () => viaNest,
+  viaNestPublic: () => viaNestPublic
+});
+function nestApiUrl() {
+  if (process.env.NCPTSP_WORKER === "1") return null;
+  const raw = process.env.NEST_API_URL?.replace(/\/$/, "");
+  return raw || null;
+}
+function nestAllEnabled() {
+  return nestAllFromEnv(process.env.USE_NEST_ALL, nestApiUrl());
+}
+function nestThin() {
+  return nestAllEnabled();
+}
+function nestModuleEnabled(module2) {
+  return nestAllEnabled() || process.env[`USE_NEST_${module2}`] === "1" && !!nestApiUrl();
+}
+function nestMutEnabled(module2) {
+  return nestAllEnabled() || process.env.USE_NEST_MUT === "1" && !!nestApiUrl() || nestModuleEnabled(`MUT_${module2}`);
+}
+function asQuery(sp) {
+  const out = {};
+  for (const [k, v] of Object.entries(sp)) {
+    if (typeof v === "string") out[k] = v;
+  }
+  return out;
+}
+function nestQueryPath(path, query) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(query)) {
+    if (k === "check" || v === "") continue;
+    p.set(k, v);
+  }
+  const s = p.toString();
+  return s ? `${path}?${s}` : path;
+}
+async function nestToken() {
+  const token = (await cookies()).get("nt_at")?.value;
+  if (!token) throw new Error("Ch\u01B0a \u0111\u0103ng nh\u1EADp");
+  return token;
+}
+function nestErrorMessage(status, body) {
+  try {
+    const json = JSON.parse(body);
+    if (typeof json.message === "string") return json.message;
+    if (Array.isArray(json.message)) return json.message.map(String).join("; ");
+  } catch {
+  }
+  return body || `Nest ${status}`;
+}
+function nestTransportRetry(e) {
+  const msg = e instanceof Error ? e.message : String(e);
+  const cause = e && typeof e === "object" && "cause" in e ? e.cause : void 0;
+  return msg === "fetch failed" || cause?.code === "UND_ERR_SOCKET" || /ECONNREFUSED|ECONNRESET|other side closed|socket hang up/i.test(cause?.message ?? msg);
+}
+async function nestFetch(url, init) {
+  let last;
+  for (let i = 0; i < 3; i++) {
+    try {
+      return await fetch(url, { cache: "no-store", ...init });
+    } catch (e) {
+      last = e;
+      if (!nestTransportRetry(e) || i === 2) break;
+      await new Promise((r) => setTimeout(r, 500 * (i + 1)));
+    }
+  }
+  throw new Error(
+    last instanceof Error && nestTransportRetry(last) ? "Kh\xF4ng k\u1EBFt n\u1ED1i \u0111\u01B0\u1EE3c Nest API (localhost:3001). Ch\u1EA1y `pnpm start:dev` trong BE_T6." : last instanceof Error ? last.message : "L\u1ED7i g\u1ECDi Nest API"
+  );
+}
+async function nestGet(path, token) {
+  const base = nestApiUrl();
+  if (!base) throw new Error("Thi\u1EBFu NEST_API_URL");
+  const res = await nestFetch(`${base}/api${path}`, {
+    headers: { Authorization: `Bearer ${token ?? await nestToken()}` }
+  });
+  if (res.status === 404) {
+    const { notFound } = await Promise.resolve().then(() => (init_next_navigation(), next_navigation_exports));
+    notFound();
+  }
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(nestErrorMessage(res.status, text));
+  }
+  return res.json();
+}
+async function nestPost(path, body, token) {
+  const base = nestApiUrl();
+  if (!base) throw new Error("Thi\u1EBFu NEST_API_URL");
+  const res = await nestFetch(`${base}/api${path}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token ?? await nestToken()}`,
+      "content-type": "application/json"
+    },
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(nestErrorMessage(res.status, text));
+  }
+  return res.json();
+}
+async function nestPublicGet(path) {
+  const base = nestApiUrl();
+  if (!base) throw new Error("Thi\u1EBFu NEST_API_URL");
+  const res = await nestFetch(`${base}/api${path}`);
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(nestErrorMessage(res.status, text));
+  }
+  return res.json();
+}
+async function nestPublicPost(path, body) {
+  const base = nestApiUrl();
+  if (!base) throw new Error("Thi\u1EBFu NEST_API_URL");
+  const res = await nestFetch(`${base}/api${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(nestErrorMessage(res.status, text));
+  }
+  return res.json();
+}
+async function encodeFile(file) {
+  const b64 = Buffer.from(await file.arrayBuffer()).toString("base64");
+  return { $file: { name: file.name, type: file.type, b64 } };
+}
+async function encodeMutArgs(args) {
+  return Promise.all(args.map(async (arg) => {
+    if (typeof File !== "undefined" && arg instanceof File) return encodeFile(arg);
+    if (typeof FormData !== "undefined" && arg instanceof FormData) {
+      const form = {};
+      for (const [k, v] of arg.entries()) {
+        const encoded = typeof v === "string" ? v : await encodeFile(v);
+        if (k in form) {
+          const cur = form[k];
+          form[k] = Array.isArray(cur) ? [...cur, encoded] : [cur, encoded];
+        } else form[k] = encoded;
+      }
+      return { $form: form };
+    }
+    return arg;
+  }));
+}
+function unwrapMutResult(result) {
+  if (result && typeof result === "object" && "$redirect" in result && typeof result.$redirect === "string") {
+    throw Object.assign(new Error("NEST_REDIRECT"), { $redirect: result.$redirect });
+  }
+  if (result && typeof result === "object" && "$ok" in result && Object.keys(result).length === 1) {
+    return void 0;
+  }
+  return result;
+}
+async function nestOrLocal(enabled, path, local) {
+  if (enabled) return nestGet(path);
+  if (nestThin()) throw new Error("USE_NEST_ALL: kh\xF4ng fallback local");
+  return local();
+}
+async function nestOrLocalPublic(enabled, path, local) {
+  if (enabled) return nestPublicGet(path);
+  if (nestThin()) throw new Error("USE_NEST_ALL: kh\xF4ng fallback local");
+  return local();
+}
+async function pageParity(check, enabled, path, data, local) {
+  const skipped = thinPageParity(check, nestThin());
+  if (skipped !== void 0) return skipped;
+  if (enabled) {
+    try {
+      return { ok: stableJson(await local()) === stableJson(data), via: "nest-flag" };
+    } catch (e) {
+      return { ok: false, via: "nest-flag", error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+  return comparePage(path, data, "local");
+}
+async function viaNest(module2, op, args, local) {
+  if (!nestMutEnabled(module2)) {
+    if (nestThin()) throw new Error("USE_NEST_ALL: kh\xF4ng fallback mutation local");
+    return local();
+  }
+  const result = await nestPost(`/mut/${module2}/${op}`, { args: await encodeMutArgs(args) });
+  if (result && typeof result === "object" && "$redirect" in result && typeof result.$redirect === "string") {
+    const { redirect: redirect2 } = await Promise.resolve().then(() => (init_next_navigation(), next_navigation_exports));
+    redirect2(result.$redirect);
+  }
+  return unwrapMutResult(result);
+}
+async function viaNestPublic(op, args, local) {
+  if (!nestRegisterEnabled()) {
+    if (nestThin()) throw new Error("USE_NEST_ALL: kh\xF4ng fallback register local");
+    return local();
+  }
+  const result = await nestPublicPost("/register", { args: await encodeMutArgs(args) });
+  if (result && typeof result === "object" && "$redirect" in result && typeof result.$redirect === "string") {
+    const { redirect: redirect2 } = await Promise.resolve().then(() => (init_next_navigation(), next_navigation_exports));
+    redirect2(result.$redirect);
+  }
+  return unwrapMutResult(result);
+}
+function parityScrub(value) {
+  if (typeof value === "string") {
+    if (/token=|X-Amz-|\/object\/sign\//.test(value)) return "[signed]";
+    if (/\/authenticated\/s--/.test(value)) return value.replace(/s--[A-Za-z0-9_-]+--/g, "s--[signed]--");
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(parityScrub);
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (k === "at" && typeof v === "number") continue;
+      out[k] = parityScrub(v);
+    }
+    return out;
+  }
+  return value;
+}
+function stableJson(value) {
+  return JSON.stringify(parityScrub(value), (_, v) => {
+    if (v instanceof Set) return [...v].sort();
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      return Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)));
+    }
+    return v;
+  });
+}
+async function comparePage(path, local, via) {
+  if (!nestApiUrl()) {
+    return { ok: false, via, error: "Thi\u1EBFu NEST_API_URL" };
+  }
+  try {
+    const remote = await nestGet(path);
+    return { ok: stableJson(local) === stableJson(remote), via };
+  } catch (e) {
+    return { ok: false, via, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+var nestTasksEnabled, nestSpuEnabled, nestKpiEnabled, nestTeamEnabled, nestQlhnEnabled, nestRndStatsEnabled, nestRndTestCodesEnabled, nestRndSettingsEnabled, nestRndLibraryEnabled, nestSamplePushEnabled, nestSamplePushOverviewEnabled, nestRndWorkspaceEnabled, nestRndDashboardEnabled, nestRndMilestoneEnabled, nestRndKanbanEnabled, nestRndDetailEnabled, nestRndNewEnabled, nestMeEnabled, nestShellEnabled, nestPostsEnabled, nestUsersEnabled, nestAccountEnabled, nestRndSourceEnabled, nestRndTabsEnabled, nestSetupEnabled, nestTiktokEnabled, nestRegisterEnabled;
+var init_nest = __esm({
+  "src/lib/nest.ts"() {
+    "use strict";
+    init_server_only();
+    init_next_headers();
+    init_nest_thin();
+    nestTasksEnabled = () => nestModuleEnabled("TASKS");
+    nestSpuEnabled = () => nestModuleEnabled("SPU");
+    nestKpiEnabled = () => nestModuleEnabled("KPI");
+    nestTeamEnabled = () => nestModuleEnabled("TEAM");
+    nestQlhnEnabled = () => nestModuleEnabled("QLHN");
+    nestRndStatsEnabled = () => nestModuleEnabled("RND_STATS");
+    nestRndTestCodesEnabled = () => nestModuleEnabled("RND_TEST_CODES");
+    nestRndSettingsEnabled = () => nestModuleEnabled("RND_SETTINGS");
+    nestRndLibraryEnabled = () => nestModuleEnabled("RND_LIBRARY");
+    nestSamplePushEnabled = () => nestModuleEnabled("SAMPLE_PUSH");
+    nestSamplePushOverviewEnabled = () => nestModuleEnabled("SAMPLE_PUSH_OVERVIEW");
+    nestRndWorkspaceEnabled = () => nestModuleEnabled("RND_WORKSPACE");
+    nestRndDashboardEnabled = () => nestModuleEnabled("RND_DASHBOARD");
+    nestRndMilestoneEnabled = () => nestModuleEnabled("RND_MILESTONE");
+    nestRndKanbanEnabled = () => nestModuleEnabled("RND_KANBAN");
+    nestRndDetailEnabled = () => nestModuleEnabled("RND_DETAIL");
+    nestRndNewEnabled = () => nestModuleEnabled("RND_NEW");
+    nestMeEnabled = () => nestModuleEnabled("ME");
+    nestShellEnabled = () => nestModuleEnabled("SHELL");
+    nestPostsEnabled = () => nestModuleEnabled("POSTS");
+    nestUsersEnabled = () => nestModuleEnabled("USERS");
+    nestAccountEnabled = () => nestModuleEnabled("ACCOUNT");
+    nestRndSourceEnabled = () => nestModuleEnabled("RND_SOURCE");
+    nestRndTabsEnabled = () => nestModuleEnabled("RND_TABS") || nestRndWorkspaceEnabled();
+    nestSetupEnabled = () => nestModuleEnabled("SETUP");
+    nestTiktokEnabled = () => nestModuleEnabled("TIKTOK");
+    nestRegisterEnabled = () => nestModuleEnabled("REGISTER");
+  }
+});
+
 // packages/ncptsp-core/shim/next-server.ts
 var init_next_server = __esm({
   "packages/ncptsp-core/shim/next-server.ts"() {
@@ -1194,6 +1570,183 @@ var init_rnd_ping = __esm({
     init_next_server();
     init_admin();
     init_rnd_workspace_types();
+  }
+});
+
+// src/lib/sku-overrides.ts
+var cached2;
+var init_sku_overrides = __esm({
+  "src/lib/sku-overrides.ts"() {
+    "use strict";
+    init_server_only();
+    init_next_cache();
+    init_admin();
+    init_cache_tags();
+    cached2 = unstable_cache(
+      async () => fetchAll((a, b) => sb.sales().from("sku_spu_overrides").select("sku, spu_code").order("sku").range(a, b)),
+      ["sku-overrides", "v2"],
+      { tags: [TAG.spuData], revalidate: 21600 }
+    );
+  }
+});
+
+// src/lib/staff-teams.ts
+var init_staff_teams = __esm({
+  "src/lib/staff-teams.ts"() {
+    "use strict";
+    init_server_only();
+    init_admin();
+  }
+});
+
+// src/lib/spu-data.ts
+async function loadVideoDetailsLocal(uniq) {
+  const out = /* @__PURE__ */ new Map();
+  const parts = [];
+  for (let i = 0; i < uniq.length; i += 150) parts.push(uniq.slice(i, i + 150));
+  for (let i = 0; i < parts.length; i += 6) {
+    const res = await Promise.all(parts.slice(i, i + 6).map((c) => sb.social().from("posts").select("id, message, permalink_url, thumbnail_url").in("id", c)));
+    for (const { data } of res) for (const p of data ?? []) out.set(String(p.id), { title: String(p.message ?? "").replace(/#[\p{L}\p{N}_]+/gu, "").trim(), url: p.permalink_url ?? null, thumb: p.thumbnail_url ?? null });
+  }
+  return out;
+}
+async function loadVideoDetails(ids) {
+  const uniq = [...new Set(ids.filter(Boolean))];
+  if (!uniq.length) return /* @__PURE__ */ new Map();
+  const { nestThin: nestThin2, nestPost: nestPost2 } = await Promise.resolve().then(() => (init_nest(), nest_exports));
+  if (nestThin2()) {
+    const rec = await nestPost2("/spu/video-details", { ids: uniq });
+    return new Map(Object.entries(rec ?? {}));
+  }
+  return loadVideoDetailsLocal(uniq);
+}
+async function loadStockFresh() {
+  const q = (cols) => fetchAll((a, b) => sb.sales().from("inventory_stock").select(cols).order("sku").order("warehouse").range(a, b));
+  for (const cols of ["sku, code, warehouse, stock, incoming, available, start_date", "sku, code, warehouse, stock, incoming, available", "sku, code, warehouse, stock, incoming, start_date", "sku, code, warehouse, stock, incoming"]) {
+    try {
+      return (await q(cols)).map((r) => ({ ...r, incoming: Number(r.incoming ?? 0), available: r.available === null || r.available === void 0 ? null : Number(r.available), start_date: r.start_date ?? null }));
+    } catch {
+    }
+  }
+  return [];
+}
+var ADS_TAGS, videoChunk, recentVideos, olderVideos, skuSummaryCached, IMG_BASE, ownImagesCached, ownNamesCached, excludedCached, receiptsCached, CATALOG_CHUNK, catalogChunk, stockCached, orderGroupsCached;
+var init_spu_data = __esm({
+  "src/lib/spu-data.ts"() {
+    "use strict";
+    init_server_only();
+    init_next_cache();
+    init_admin();
+    init_db_gate();
+    init_read_split();
+    init_cache_tags();
+    init_sku_overrides();
+    init_spu_alias();
+    init_data();
+    init_name();
+    init_staff_teams();
+    init_pipeline();
+    init_spu_code();
+    init_vn_date();
+    ADS_TAGS = ["page_id_1659994180936411", "page_HuyK - Trang s\u1EE9c thi\u1EBFt k\u1EBF"].map((t) => t.toLowerCase());
+    videoChunk = (revalidate) => unstable_cache(
+      async (fromIso, toIso) => {
+        try {
+          return await splitOnTimeout(Date.parse(fromIso), Date.parse(toIso), 2, async (a, b) => {
+            const fast = await heavyRpc(() => sb.sales().rpc("video_posts_chunk", { p_from: new Date(a).toISOString(), p_to: new Date(b).toISOString() }), 2, 2e3);
+            if (fast.error) throw fast.error;
+            return fast.data;
+          });
+        } catch (e) {
+          if (!isMissingFunction(e)) throw e;
+        }
+        const rows = await fetchAll((a, b) => sb.social().from("posts").select("id, channel_id, published_at, views, product_codes").in("kind", ["video", "reel"]).neq("product_codes", "{}").gte("published_at", fromIso).lt("published_at", toIso).order("published_at").order("id").range(a, b));
+        return rows.map((r) => [r.id, r.channel_id, r.published_at, r.views, r.product_codes]);
+      },
+      ["spu-video-chunk", `v3-${revalidate}`],
+      { tags: [TAG.spuData], revalidate }
+    );
+    recentVideos = videoChunk(600);
+    olderVideos = videoChunk(21600);
+    skuSummaryCached = unstable_cache(
+      async () => fetchAll((a, b) => sb.sales().rpc("spu_sku_summary").range(a, b)),
+      ["spu-sku-summary", "v2"],
+      { tags: [TAG.spuData], revalidate: 21600 }
+    );
+    IMG_BASE = "https://bizweb.dktcdn.net/100/561/898/products/";
+    ownImagesCached = unstable_cache(async () => {
+      const rows = await fetchAll((a, b) => sb.sales().from("spu_images").select("code, image_url").not("image_url", "is", null).order("code").range(a, b));
+      return rows.map((r) => [r.code, r.image_url.startsWith(IMG_BASE) ? r.image_url.slice(IMG_BASE.length) : r.image_url]);
+    }, ["spu-own-images", "v2"], { tags: [TAG.spuData], revalidate: 21600 });
+    ownNamesCached = unstable_cache(
+      async () => (await fetchAll((a, b) => sb.sales().from("spu_images").select("code, name").not("name", "is", null).order("code").range(a, b))).map((r) => [r.code, r.name]),
+      ["spu-own-names", "v2"],
+      { tags: [TAG.spuData], revalidate: 21600 }
+    );
+    excludedCached = unstable_cache(
+      async () => (await fetchAll((a, b) => sb.sales().from("spu_excluded").select("code").order("code").range(a, b))).map((r) => r.code.toUpperCase()),
+      ["spu-excluded", "v1"],
+      { tags: [TAG.spuData], revalidate: 21600 }
+    );
+    receiptsCached = unstable_cache(
+      async () => (await fetchAll((a, b) => sb.sales().from("stock_receipts").select("sku, received_on, qty").order("sku").order("received_on", { ascending: false }).range(a, b))).map((r) => [r.sku.toUpperCase(), r.received_on, Number(r.qty)]),
+      ["stock-receipts", "v2"],
+      { tags: [TAG.spuData], revalidate: 21600 }
+    );
+    CATALOG_CHUNK = 3e3;
+    catalogChunk = unstable_cache(
+      async (i) => fetchAll((a, b) => {
+        const from = i * CATALOG_CHUNK + a, to = Math.min(i * CATALOG_CHUNK + b, (i + 1) * CATALOG_CHUNK - 1);
+        if (from > to) return Promise.resolve({ data: [], error: null });
+        return sb.sales().from("catalog").select("code, name, image_url").order("code").range(from, to);
+      }),
+      ["spu-catalog-chunk", "v1"],
+      { tags: [TAG.spuData], revalidate: 21600 }
+    );
+    stockCached = unstable_cache(async () => loadStockFresh(), ["spu-stock", "v1"], { tags: [TAG.spuData], revalidate: 21600 });
+    orderGroupsCached = unstable_cache(
+      async (since) => {
+        const p_since = `${since}T00:00:00+07:00`;
+        const one2 = await heavyRpc(() => sb.sales().rpc("spu_order_groups_json", { p_since }), 3, 2e3);
+        if (!one2.error) return one2.data.map(([code, day, staff, tags, status, qty, lines]) => ({ code, day, staff, tags, status, qty, lines }));
+        if (!isMissingFunction(one2.error)) throw one2.error;
+        return fetchAll((a, b) => sb.sales().rpc("spu_order_groups", { p_since }).range(a, b));
+      },
+      ["spu-order-groups", "v3"],
+      { tags: [TAG.spuData], revalidate: 21600 }
+    );
+  }
+});
+
+// src/lib/video-win-data.ts
+async function loadFirstDaysLocal(uniq, days) {
+  const out = /* @__PURE__ */ new Map();
+  const parts = [];
+  for (let i = 0; i < uniq.length; i += 2500) parts.push(uniq.slice(i, i + 2500));
+  for (let i = 0; i < parts.length; i += 4) {
+    const res = await Promise.all(parts.slice(i, i + 4).map((c) => sb.sales().rpc("video_first_days", { p: { ids: c, days } })));
+    for (const { data, error } of res) {
+      if (error || !Array.isArray(data)) continue;
+      for (const r of data) out.set(String(r.id), { views: Number(r.views) || 0, viewers: Number(r.viewers) || 0, exact: !!r.exact, unknown: !!r.unknown });
+    }
+  }
+  return out;
+}
+async function loadFirstDays(ids, days) {
+  const uniq = [...new Set(ids.filter(Boolean))];
+  if (!uniq.length) return /* @__PURE__ */ new Map();
+  const { nestThin: nestThin2, nestPost: nestPost2 } = await Promise.resolve().then(() => (init_nest(), nest_exports));
+  if (nestThin2()) {
+    const rec = await nestPost2("/spu/video-first-days", { ids: uniq, days });
+    return new Map(Object.entries(rec ?? {}));
+  }
+  return loadFirstDaysLocal(uniq, days);
+}
+var init_video_win_data = __esm({
+  "src/lib/video-win-data.ts"() {
+    "use strict";
+    init_server_only();
+    init_admin();
   }
 });
 
@@ -1486,6 +2039,8 @@ var extra_pages_handlers_exports = {};
 __export(extra_pages_handlers_exports, {
   TOKEN_LABELS: () => TOKEN_LABELS,
   getSalesByChannel: () => getSalesByChannel,
+  loadFirstDays: () => loadFirstDays,
+  loadVideoDetails: () => loadVideoDetails,
   localAccountPage: () => localAccountPage,
   localMetaAdminPage: () => localMetaAdminPage,
   localPostsPage: () => localPostsPage,
@@ -1606,14 +2161,11 @@ init_pipeline();
 init_roles();
 init_admin();
 async function localUsersPage(user) {
-  const db = supabaseAdmin();
-  const [{ data: profiles, error }, { data: auth }, teams] = await Promise.all([
+  const [{ data: profiles, error }, teams] = await Promise.all([
     sb.core().from("profiles").select("*").order("created_at"),
-    db.auth.admin.listUsers({ perPage: 1e3 }),
     getTeams()
   ]);
   if (error) throw error;
-  const lastSignIn = new Map((auth?.users ?? []).map((u) => [u.id, u.last_sign_in_at ?? null]));
   return {
     meId: user.id,
     teams,
@@ -1628,7 +2180,7 @@ async function localUsersPage(user) {
       team2_id: p.team2_id ?? null,
       is_team_lead: !!p.is_team_lead,
       created_at: p.created_at,
-      last_sign_in_at: lastSignIn.get(p.id) ?? null
+      last_login_at: p.last_login_at ?? null
     }))
   };
 }
@@ -1640,10 +2192,9 @@ init_session_worker();
 init_admin();
 var dt = (iso) => iso ? new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "\u2014";
 async function localAccountPage(user) {
-  const [teams, { data: profile }, { data: auth }] = await Promise.all([
+  const [teams, { data: profile }] = await Promise.all([
     getTeams(),
-    sb.core().from("profiles").select("created_at").eq("id", user.id).maybeSingle(),
-    supabaseAdmin().auth.admin.getUserById(user.id)
+    sb.core().from("profiles").select("created_at, last_login_at").eq("id", user.id).maybeSingle()
   ]);
   const team = user.team_id ? teams.find((t) => t.id === user.team_id)?.name ?? null : null;
   return {
@@ -1653,7 +2204,7 @@ async function localAccountPage(user) {
       { label: "Vai tr\xF2", value: roleLabel(user.role, team) },
       { label: "Team", value: team ? `${team}${user.is_team_lead ? " \xB7 tr\u01B0\u1EDFng team" : ""}` : "Ch\u01B0a c\xF3 team" },
       { label: "Tham gia", value: dt(profile?.created_at) },
-      { label: "\u0110\u0103ng nh\u1EADp g\u1EA7n nh\u1EA5t", value: dt(auth?.user?.last_sign_in_at) }
+      { label: "\u0110\u0103ng nh\u1EADp g\u1EA7n nh\u1EA5t", value: dt(profile?.last_login_at) }
     ]
   };
 }
@@ -1682,11 +2233,7 @@ init_admin();
 // src/lib/tasks-data.ts
 init_server_only();
 init_pipeline();
-
-// src/lib/nest.ts
-init_server_only();
-
-// src/lib/tasks-data.ts
+init_nest();
 function tasksTotal(groups) {
   return groups.reduce((n, g) => n + (g.passive ? 0 : g.items.length), 0);
 }
@@ -1910,12 +2457,16 @@ async function saveTiktokChannel(_user, input) {
 
 // packages/ncptsp-core/entries/extra-pages.handlers.ts
 init_data();
+init_spu_data();
+init_video_win_data();
 init_sync();
 init_token();
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   TOKEN_LABELS,
   getSalesByChannel,
+  loadFirstDays,
+  loadVideoDetails,
   localAccountPage,
   localMetaAdminPage,
   localPostsPage,

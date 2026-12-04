@@ -2807,6 +2807,382 @@ var init_staff_teams = __esm({
   }
 });
 
+// packages/ncptsp-core/shim/next-headers.ts
+async function cookies() {
+  return {
+    getAll: () => [],
+    set: () => void 0
+  };
+}
+var init_next_headers = __esm({
+  "packages/ncptsp-core/shim/next-headers.ts"() {
+    "use strict";
+  }
+});
+
+// src/lib/nest-thin.ts
+function nestAllFromEnv(all, apiUrl) {
+  return all === "1" && !!apiUrl;
+}
+function thinPageParity(check, thin) {
+  if (check !== "2") return null;
+  if (thin) return { ok: true, via: "nest-all" };
+  return void 0;
+}
+var init_nest_thin = __esm({
+  "src/lib/nest-thin.ts"() {
+    "use strict";
+  }
+});
+
+// packages/ncptsp-core/shim/next-navigation.ts
+var next_navigation_exports = {};
+__export(next_navigation_exports, {
+  NestRedirect: () => NestRedirect,
+  redirect: () => redirect
+});
+function redirect(url) {
+  throw new NestRedirect(url);
+}
+var NestRedirect;
+var init_next_navigation = __esm({
+  "packages/ncptsp-core/shim/next-navigation.ts"() {
+    "use strict";
+    NestRedirect = class extends Error {
+      constructor(url) {
+        super("NEST_REDIRECT");
+        this.url = url;
+        this.name = "NestRedirect";
+      }
+    };
+  }
+});
+
+// src/lib/nest.ts
+var nest_exports = {};
+__export(nest_exports, {
+  asQuery: () => asQuery,
+  comparePage: () => comparePage,
+  encodeMutArgs: () => encodeMutArgs,
+  nestAccountEnabled: () => nestAccountEnabled,
+  nestAllEnabled: () => nestAllEnabled,
+  nestApiUrl: () => nestApiUrl,
+  nestGet: () => nestGet,
+  nestKpiEnabled: () => nestKpiEnabled,
+  nestMeEnabled: () => nestMeEnabled,
+  nestModuleEnabled: () => nestModuleEnabled,
+  nestMutEnabled: () => nestMutEnabled,
+  nestOrLocal: () => nestOrLocal,
+  nestOrLocalPublic: () => nestOrLocalPublic,
+  nestPost: () => nestPost,
+  nestPostsEnabled: () => nestPostsEnabled,
+  nestPublicGet: () => nestPublicGet,
+  nestPublicPost: () => nestPublicPost,
+  nestQlhnEnabled: () => nestQlhnEnabled,
+  nestQueryPath: () => nestQueryPath,
+  nestRegisterEnabled: () => nestRegisterEnabled,
+  nestRndDashboardEnabled: () => nestRndDashboardEnabled,
+  nestRndDetailEnabled: () => nestRndDetailEnabled,
+  nestRndKanbanEnabled: () => nestRndKanbanEnabled,
+  nestRndLibraryEnabled: () => nestRndLibraryEnabled,
+  nestRndMilestoneEnabled: () => nestRndMilestoneEnabled,
+  nestRndNewEnabled: () => nestRndNewEnabled,
+  nestRndSettingsEnabled: () => nestRndSettingsEnabled,
+  nestRndSourceEnabled: () => nestRndSourceEnabled,
+  nestRndStatsEnabled: () => nestRndStatsEnabled,
+  nestRndTabsEnabled: () => nestRndTabsEnabled,
+  nestRndTestCodesEnabled: () => nestRndTestCodesEnabled,
+  nestRndWorkspaceEnabled: () => nestRndWorkspaceEnabled,
+  nestSamplePushEnabled: () => nestSamplePushEnabled,
+  nestSamplePushOverviewEnabled: () => nestSamplePushOverviewEnabled,
+  nestSetupEnabled: () => nestSetupEnabled,
+  nestShellEnabled: () => nestShellEnabled,
+  nestSpuEnabled: () => nestSpuEnabled,
+  nestTasksEnabled: () => nestTasksEnabled,
+  nestTeamEnabled: () => nestTeamEnabled,
+  nestThin: () => nestThin,
+  nestTiktokEnabled: () => nestTiktokEnabled,
+  nestUsersEnabled: () => nestUsersEnabled,
+  pageParity: () => pageParity,
+  parityScrub: () => parityScrub,
+  stableJson: () => stableJson,
+  viaNest: () => viaNest,
+  viaNestPublic: () => viaNestPublic
+});
+function nestApiUrl() {
+  if (process.env.NCPTSP_WORKER === "1") return null;
+  const raw = process.env.NEST_API_URL?.replace(/\/$/, "");
+  return raw || null;
+}
+function nestAllEnabled() {
+  return nestAllFromEnv(process.env.USE_NEST_ALL, nestApiUrl());
+}
+function nestThin() {
+  return nestAllEnabled();
+}
+function nestModuleEnabled(module2) {
+  return nestAllEnabled() || process.env[`USE_NEST_${module2}`] === "1" && !!nestApiUrl();
+}
+function nestMutEnabled(module2) {
+  return nestAllEnabled() || process.env.USE_NEST_MUT === "1" && !!nestApiUrl() || nestModuleEnabled(`MUT_${module2}`);
+}
+function asQuery(sp) {
+  const out = {};
+  for (const [k, v] of Object.entries(sp)) {
+    if (typeof v === "string") out[k] = v;
+  }
+  return out;
+}
+function nestQueryPath(path, query) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(query)) {
+    if (k === "check" || v === "") continue;
+    p.set(k, v);
+  }
+  const s = p.toString();
+  return s ? `${path}?${s}` : path;
+}
+async function nestToken() {
+  const token = (await cookies()).get("nt_at")?.value;
+  if (!token) throw new Error("Ch\u01B0a \u0111\u0103ng nh\u1EADp");
+  return token;
+}
+function nestErrorMessage(status, body) {
+  try {
+    const json = JSON.parse(body);
+    if (typeof json.message === "string") return json.message;
+    if (Array.isArray(json.message)) return json.message.map(String).join("; ");
+  } catch {
+  }
+  return body || `Nest ${status}`;
+}
+function nestTransportRetry(e) {
+  const msg2 = e instanceof Error ? e.message : String(e);
+  const cause = e && typeof e === "object" && "cause" in e ? e.cause : void 0;
+  return msg2 === "fetch failed" || cause?.code === "UND_ERR_SOCKET" || /ECONNREFUSED|ECONNRESET|other side closed|socket hang up/i.test(cause?.message ?? msg2);
+}
+async function nestFetch(url, init) {
+  let last;
+  for (let i = 0; i < 3; i++) {
+    try {
+      return await fetch(url, { cache: "no-store", ...init });
+    } catch (e) {
+      last = e;
+      if (!nestTransportRetry(e) || i === 2) break;
+      await new Promise((r) => setTimeout(r, 500 * (i + 1)));
+    }
+  }
+  throw new Error(
+    last instanceof Error && nestTransportRetry(last) ? "Kh\xF4ng k\u1EBFt n\u1ED1i \u0111\u01B0\u1EE3c Nest API (localhost:3001). Ch\u1EA1y `pnpm start:dev` trong BE_T6." : last instanceof Error ? last.message : "L\u1ED7i g\u1ECDi Nest API"
+  );
+}
+async function nestGet(path, token) {
+  const base = nestApiUrl();
+  if (!base) throw new Error("Thi\u1EBFu NEST_API_URL");
+  const res = await nestFetch(`${base}/api${path}`, {
+    headers: { Authorization: `Bearer ${token ?? await nestToken()}` }
+  });
+  if (res.status === 404) {
+    const { notFound } = await Promise.resolve().then(() => (init_next_navigation(), next_navigation_exports));
+    notFound();
+  }
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(nestErrorMessage(res.status, text));
+  }
+  return res.json();
+}
+async function nestPost(path, body, token) {
+  const base = nestApiUrl();
+  if (!base) throw new Error("Thi\u1EBFu NEST_API_URL");
+  const res = await nestFetch(`${base}/api${path}`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token ?? await nestToken()}`,
+      "content-type": "application/json"
+    },
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(nestErrorMessage(res.status, text));
+  }
+  return res.json();
+}
+async function nestPublicGet(path) {
+  const base = nestApiUrl();
+  if (!base) throw new Error("Thi\u1EBFu NEST_API_URL");
+  const res = await nestFetch(`${base}/api${path}`);
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(nestErrorMessage(res.status, text));
+  }
+  return res.json();
+}
+async function nestPublicPost(path, body) {
+  const base = nestApiUrl();
+  if (!base) throw new Error("Thi\u1EBFu NEST_API_URL");
+  const res = await nestFetch(`${base}/api${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(nestErrorMessage(res.status, text));
+  }
+  return res.json();
+}
+async function encodeFile(file) {
+  const b64 = Buffer.from(await file.arrayBuffer()).toString("base64");
+  return { $file: { name: file.name, type: file.type, b64 } };
+}
+async function encodeMutArgs(args) {
+  return Promise.all(args.map(async (arg) => {
+    if (typeof File !== "undefined" && arg instanceof File) return encodeFile(arg);
+    if (typeof FormData !== "undefined" && arg instanceof FormData) {
+      const form = {};
+      for (const [k, v] of arg.entries()) {
+        const encoded = typeof v === "string" ? v : await encodeFile(v);
+        if (k in form) {
+          const cur = form[k];
+          form[k] = Array.isArray(cur) ? [...cur, encoded] : [cur, encoded];
+        } else form[k] = encoded;
+      }
+      return { $form: form };
+    }
+    return arg;
+  }));
+}
+function unwrapMutResult(result) {
+  if (result && typeof result === "object" && "$redirect" in result && typeof result.$redirect === "string") {
+    throw Object.assign(new Error("NEST_REDIRECT"), { $redirect: result.$redirect });
+  }
+  if (result && typeof result === "object" && "$ok" in result && Object.keys(result).length === 1) {
+    return void 0;
+  }
+  return result;
+}
+async function nestOrLocal(enabled, path, local) {
+  if (enabled) return nestGet(path);
+  if (nestThin()) throw new Error("USE_NEST_ALL: kh\xF4ng fallback local");
+  return local();
+}
+async function nestOrLocalPublic(enabled, path, local) {
+  if (enabled) return nestPublicGet(path);
+  if (nestThin()) throw new Error("USE_NEST_ALL: kh\xF4ng fallback local");
+  return local();
+}
+async function pageParity(check, enabled, path, data, local) {
+  const skipped = thinPageParity(check, nestThin());
+  if (skipped !== void 0) return skipped;
+  if (enabled) {
+    try {
+      return { ok: stableJson(await local()) === stableJson(data), via: "nest-flag" };
+    } catch (e) {
+      return { ok: false, via: "nest-flag", error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+  return comparePage(path, data, "local");
+}
+async function viaNest(module2, op, args, local) {
+  if (!nestMutEnabled(module2)) {
+    if (nestThin()) throw new Error("USE_NEST_ALL: kh\xF4ng fallback mutation local");
+    return local();
+  }
+  const result = await nestPost(`/mut/${module2}/${op}`, { args: await encodeMutArgs(args) });
+  if (result && typeof result === "object" && "$redirect" in result && typeof result.$redirect === "string") {
+    const { redirect: redirect2 } = await Promise.resolve().then(() => (init_next_navigation(), next_navigation_exports));
+    redirect2(result.$redirect);
+  }
+  return unwrapMutResult(result);
+}
+async function viaNestPublic(op, args, local) {
+  if (!nestRegisterEnabled()) {
+    if (nestThin()) throw new Error("USE_NEST_ALL: kh\xF4ng fallback register local");
+    return local();
+  }
+  const result = await nestPublicPost("/register", { args: await encodeMutArgs(args) });
+  if (result && typeof result === "object" && "$redirect" in result && typeof result.$redirect === "string") {
+    const { redirect: redirect2 } = await Promise.resolve().then(() => (init_next_navigation(), next_navigation_exports));
+    redirect2(result.$redirect);
+  }
+  return unwrapMutResult(result);
+}
+function parityScrub(value) {
+  if (typeof value === "string") {
+    if (/token=|X-Amz-|\/object\/sign\//.test(value)) return "[signed]";
+    if (/\/authenticated\/s--/.test(value)) return value.replace(/s--[A-Za-z0-9_-]+--/g, "s--[signed]--");
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(parityScrub);
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (k === "at" && typeof v === "number") continue;
+      out[k] = parityScrub(v);
+    }
+    return out;
+  }
+  return value;
+}
+function stableJson(value) {
+  return JSON.stringify(parityScrub(value), (_, v) => {
+    if (v instanceof Set) return [...v].sort();
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      return Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)));
+    }
+    return v;
+  });
+}
+async function comparePage(path, local, via) {
+  if (!nestApiUrl()) {
+    return { ok: false, via, error: "Thi\u1EBFu NEST_API_URL" };
+  }
+  try {
+    const remote = await nestGet(path);
+    return { ok: stableJson(local) === stableJson(remote), via };
+  } catch (e) {
+    return { ok: false, via, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+var nestTasksEnabled, nestSpuEnabled, nestKpiEnabled, nestTeamEnabled, nestQlhnEnabled, nestRndStatsEnabled, nestRndTestCodesEnabled, nestRndSettingsEnabled, nestRndLibraryEnabled, nestSamplePushEnabled, nestSamplePushOverviewEnabled, nestRndWorkspaceEnabled, nestRndDashboardEnabled, nestRndMilestoneEnabled, nestRndKanbanEnabled, nestRndDetailEnabled, nestRndNewEnabled, nestMeEnabled, nestShellEnabled, nestPostsEnabled, nestUsersEnabled, nestAccountEnabled, nestRndSourceEnabled, nestRndTabsEnabled, nestSetupEnabled, nestTiktokEnabled, nestRegisterEnabled;
+var init_nest = __esm({
+  "src/lib/nest.ts"() {
+    "use strict";
+    init_server_only();
+    init_next_headers();
+    init_nest_thin();
+    nestTasksEnabled = () => nestModuleEnabled("TASKS");
+    nestSpuEnabled = () => nestModuleEnabled("SPU");
+    nestKpiEnabled = () => nestModuleEnabled("KPI");
+    nestTeamEnabled = () => nestModuleEnabled("TEAM");
+    nestQlhnEnabled = () => nestModuleEnabled("QLHN");
+    nestRndStatsEnabled = () => nestModuleEnabled("RND_STATS");
+    nestRndTestCodesEnabled = () => nestModuleEnabled("RND_TEST_CODES");
+    nestRndSettingsEnabled = () => nestModuleEnabled("RND_SETTINGS");
+    nestRndLibraryEnabled = () => nestModuleEnabled("RND_LIBRARY");
+    nestSamplePushEnabled = () => nestModuleEnabled("SAMPLE_PUSH");
+    nestSamplePushOverviewEnabled = () => nestModuleEnabled("SAMPLE_PUSH_OVERVIEW");
+    nestRndWorkspaceEnabled = () => nestModuleEnabled("RND_WORKSPACE");
+    nestRndDashboardEnabled = () => nestModuleEnabled("RND_DASHBOARD");
+    nestRndMilestoneEnabled = () => nestModuleEnabled("RND_MILESTONE");
+    nestRndKanbanEnabled = () => nestModuleEnabled("RND_KANBAN");
+    nestRndDetailEnabled = () => nestModuleEnabled("RND_DETAIL");
+    nestRndNewEnabled = () => nestModuleEnabled("RND_NEW");
+    nestMeEnabled = () => nestModuleEnabled("ME");
+    nestShellEnabled = () => nestModuleEnabled("SHELL");
+    nestPostsEnabled = () => nestModuleEnabled("POSTS");
+    nestUsersEnabled = () => nestModuleEnabled("USERS");
+    nestAccountEnabled = () => nestModuleEnabled("ACCOUNT");
+    nestRndSourceEnabled = () => nestModuleEnabled("RND_SOURCE");
+    nestRndTabsEnabled = () => nestModuleEnabled("RND_TABS") || nestRndWorkspaceEnabled();
+    nestSetupEnabled = () => nestModuleEnabled("SETUP");
+    nestTiktokEnabled = () => nestModuleEnabled("TIKTOK");
+    nestRegisterEnabled = () => nestModuleEnabled("REGISTER");
+  }
+});
+
 // src/lib/spu-data.ts
 var spu_data_exports = {};
 __export(spu_data_exports, {
@@ -2816,9 +3192,8 @@ __export(spu_data_exports, {
   loadSpuRowsLight: () => loadSpuRowsLight,
   loadVideoDetails: () => loadVideoDetails
 });
-async function loadVideoDetails(ids) {
+async function loadVideoDetailsLocal(uniq) {
   const out = /* @__PURE__ */ new Map();
-  const uniq = [...new Set(ids.filter(Boolean))];
   const parts = [];
   for (let i = 0; i < uniq.length; i += 150) parts.push(uniq.slice(i, i + 150));
   for (let i = 0; i < parts.length; i += 6) {
@@ -2826,6 +3201,16 @@ async function loadVideoDetails(ids) {
     for (const { data } of res) for (const p of data ?? []) out.set(String(p.id), { title: String(p.message ?? "").replace(/#[\p{L}\p{N}_]+/gu, "").trim(), url: p.permalink_url ?? null, thumb: p.thumbnail_url ?? null });
   }
   return out;
+}
+async function loadVideoDetails(ids) {
+  const uniq = [...new Set(ids.filter(Boolean))];
+  if (!uniq.length) return /* @__PURE__ */ new Map();
+  const { nestThin: nestThin2, nestPost: nestPost2 } = await Promise.resolve().then(() => (init_nest(), nest_exports));
+  if (nestThin2()) {
+    const rec = await nestPost2("/spu/video-details", { ids: uniq });
+    return new Map(Object.entries(rec ?? {}));
+  }
+  return loadVideoDetailsLocal(uniq);
 }
 async function loadSpuMeta() {
   await loadSpuRows();

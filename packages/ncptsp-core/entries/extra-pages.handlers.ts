@@ -9,5 +9,7 @@ export { localMetaAdminPage } from "../../../src/lib/meta-admin-page";
 export { localTestResultsPage } from "../../../src/lib/test-results-page";
 export { saveTiktokChannel } from "../../../src/lib/tiktok-mut";
 export { getSalesByChannel } from "../../../src/lib/data";
+export { loadVideoDetails } from "../../../src/lib/spu-data";
+export { loadFirstDays } from "../../../src/lib/video-win-data";
 export { setupChannels } from "../../../src/lib/sync";
 export { metaTokens, TOKEN_LABELS } from "../../../src/lib/meta/token";

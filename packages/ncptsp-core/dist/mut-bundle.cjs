@@ -203,20 +203,15 @@ var init_next_navigation = __esm({
   }
 });
 
-// packages/ncptsp-core/shim/supabase-server-worker.ts
-async function supabaseAuth() {
+// packages/ncptsp-core/shim/next-headers.ts
+async function cookies() {
   return {
-    auth: {
-      getClaims: async () => ({ data: null }),
-      signOut: async () => {
-        throw new Error("signOut ch\u1EC9 ch\u1EA1y tr\xEAn Next");
-      },
-      updateUser: async () => ({ error: { message: "updateUser ch\u1EC9 ch\u1EA1y tr\xEAn Next" } })
-    }
+    getAll: () => [],
+    set: () => void 0
   };
 }
-var init_supabase_server_worker = __esm({
-  "packages/ncptsp-core/shim/supabase-server-worker.ts"() {
+var init_next_headers = __esm({
+  "packages/ncptsp-core/shim/next-headers.ts"() {
     "use strict";
   }
 });
@@ -321,8 +316,7 @@ function nestQueryPath(path, query) {
   return s ? `${path}?${s}` : path;
 }
 async function nestToken() {
-  const { data } = await (await supabaseAuth()).auth.getSession();
-  const token = data.session?.access_token;
+  const token = (await cookies()).get("nt_at")?.value;
   if (!token) throw new Error("Ch\u01B0a \u0111\u0103ng nh\u1EADp");
   return token;
 }
@@ -530,7 +524,7 @@ var init_nest = __esm({
   "src/lib/nest.ts"() {
     "use strict";
     init_server_only();
-    init_supabase_server_worker();
+    init_next_headers();
     init_nest_thin();
     nestTasksEnabled = () => nestModuleEnabled("TASKS");
     nestSpuEnabled = () => nestModuleEnabled("SPU");
@@ -2936,9 +2930,8 @@ __export(spu_data_exports, {
   loadSpuRowsLight: () => loadSpuRowsLight,
   loadVideoDetails: () => loadVideoDetails
 });
-async function loadVideoDetails(ids) {
+async function loadVideoDetailsLocal(uniq) {
   const out = /* @__PURE__ */ new Map();
-  const uniq = [...new Set(ids.filter(Boolean))];
   const parts = [];
   for (let i = 0; i < uniq.length; i += 150) parts.push(uniq.slice(i, i + 150));
   for (let i = 0; i < parts.length; i += 6) {
@@ -2946,6 +2939,16 @@ async function loadVideoDetails(ids) {
     for (const { data } of res) for (const p of data ?? []) out.set(String(p.id), { title: String(p.message ?? "").replace(/#[\p{L}\p{N}_]+/gu, "").trim(), url: p.permalink_url ?? null, thumb: p.thumbnail_url ?? null });
   }
   return out;
+}
+async function loadVideoDetails(ids) {
+  const uniq = [...new Set(ids.filter(Boolean))];
+  if (!uniq.length) return /* @__PURE__ */ new Map();
+  const { nestThin: nestThin2, nestPost: nestPost2 } = await Promise.resolve().then(() => (init_nest(), nest_exports));
+  if (nestThin2()) {
+    const rec = await nestPost2("/spu/video-details", { ids: uniq });
+    return new Map(Object.entries(rec ?? {}));
+  }
+  return loadVideoDetailsLocal(uniq);
 }
 async function loadSpuMeta() {
   await loadSpuRows();
@@ -5793,6 +5796,7 @@ __export(mut_handlers_exports, {
   buildVideoTable: () => buildVideoTable,
   cancelHandoff: () => cancelHandoff,
   cancelSession: () => cancelSession,
+  changeOwnPassword: () => changeOwnPassword,
   claimPage: () => claimPage,
   compareVideoTable: () => compareVideoTable,
   confirmResult: () => confirmResult,
@@ -5827,6 +5831,7 @@ __export(mut_handlers_exports, {
   linkSku: () => linkSku,
   linkSpuAction: () => linkSpuAction,
   loadChannelBreakdown: () => loadChannelBreakdown,
+  logoutAll: () => logoutAll,
   moveHandoff: () => moveHandoff,
   mutUserAls: () => mutUserAls,
   recallProductMessage: () => recallProductMessage,
@@ -5925,12 +5930,39 @@ async function saveGridPrefs(table, prefs) {
 }
 
 // src/app/(dash)/account/actions.ts
+init_next_headers();
 init_next_cache();
 init_next_navigation();
 init_cache_tags();
 init_session_worker();
 init_admin();
-init_supabase_server_worker();
+
+// src/lib/auth-store.ts
+init_server_only();
+var import_bcryptjs = __toESM(require("bcryptjs"));
+init_admin();
+var COST = 12;
+async function createCredential(userId, password) {
+  const password_hash = await import_bcryptjs.default.hash(password, COST);
+  const { error } = await sb.core().from("auth_credentials").insert({ user_id: userId, password_hash });
+  if (error) throw new Error(error.message);
+}
+async function setPassword(userId, password) {
+  const password_hash = await import_bcryptjs.default.hash(password, COST);
+  const { error } = await sb.core().from("auth_credentials").upsert(
+    { user_id: userId, password_hash, updated_at: (/* @__PURE__ */ new Date()).toISOString() },
+    { onConflict: "user_id" }
+  );
+  if (error) throw new Error(error.message);
+}
+async function deleteCredential(userId) {
+  await sb.core().from("auth_credentials").delete().eq("user_id", userId);
+}
+async function revokeAllSessionsFor(userId) {
+  await sb.core().from("auth_refresh_tokens").update({ revoked_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("user_id", userId);
+}
+
+// src/app/(dash)/account/actions.ts
 init_nest();
 async function updateOwnProfile(fullName) {
   return viaNest("ACCOUNT", "updateOwnProfile", [fullName], () => attempt(async () => {
@@ -5944,6 +5976,13 @@ async function updateOwnProfile(fullName) {
     return name;
   }));
 }
+async function logoutAll() {
+  return viaNest("ACCOUNT", "logoutAll", [], logoutAllLocal);
+}
+async function logoutAllLocal() {
+  const user = await requireActionUser();
+  await revokeAllSessionsFor(user.id);
+}
 
 // src/app/(dash)/users/actions.ts
 var import_node_crypto = require("node:crypto");
@@ -5952,7 +5991,6 @@ init_session_worker();
 init_cache_tags();
 init_roles();
 init_admin();
-init_supabase_server_worker();
 init_nest();
 var tempPassword = () => (0, import_node_crypto.randomBytes)(9).toString("base64url");
 async function createUser(_, form) {
@@ -5968,15 +6006,16 @@ async function createUserLocal(_, form) {
   if (!fullName) return { error: "Thi\u1EBFu h\u1ECD t\xEAn" };
   if (!ROLES.includes(role)) return { error: "Vai tr\xF2 kh\xF4ng h\u1EE3p l\u1EC7" };
   const password = tempPassword();
-  const db = supabaseAdmin();
-  const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true });
-  if (error) return { error: error.message.includes("already") ? "Email n\xE0y \u0111\xE3 c\xF3 t\xE0i kho\u1EA3n" : error.message };
-  const row = { id: data.user.id, email, full_name: fullName, role, ...teamId ? { team_id: teamId } : {} };
+  const id = (0, import_node_crypto.randomUUID)();
+  const row = { id, email, full_name: fullName, role, ...teamId ? { team_id: teamId } : {} };
   let { error: e2 } = await sb.core().from("profiles").insert({ ...row, approved_at: (/* @__PURE__ */ new Date()).toISOString() });
   if (e2?.code === "PGRST204" || e2?.code === "42703") ({ error: e2 } = await sb.core().from("profiles").insert(row));
-  if (e2) {
-    await db.auth.admin.deleteUser(data.user.id);
-    return { error: e2.message };
+  if (e2) return { error: e2.code === "23505" ? "Email n\xE0y \u0111\xE3 c\xF3 t\xE0i kho\u1EA3n" : e2.message };
+  try {
+    await createCredential(id, password);
+  } catch (e) {
+    await sb.core().from("profiles").delete().eq("id", id);
+    return { error: e instanceof Error ? e.message : "Kh\xF4ng t\u1EA1o \u0111\u01B0\u1EE3c m\u1EADt kh\u1EA9u" };
   }
   bust(TAG.profiles, TAG.teams);
   revalidatePath("/users");
@@ -5998,17 +6037,12 @@ async function updateUserLocal(id, patch) {
   }
   if (patch.role && !ROLES.includes(patch.role)) throw new Error("Vai tr\xF2 kh\xF4ng h\u1EE3p l\u1EC7");
   if (patch.team2_id !== void 0 && patch.team2_id && patch.team2_id === patch.team_id) patch.team2_id = null;
-  const db = supabaseAdmin();
   const now4 = (/* @__PURE__ */ new Date()).toISOString();
   let { error } = await sb.core().from("profiles").update({ ...patch, ...patch.is_active === true ? { approved_at: now4 } : {}, updated_at: now4 }).eq("id", id);
   if (error && patch.is_active === true && (error.code === "PGRST204" || error.code === "42703")) ({ error } = await sb.core().from("profiles").update({ ...patch, updated_at: now4 }).eq("id", id));
   if (error && "team2_id" in patch && /team2_id/.test(error.message)) throw new Error("Ch\u01B0a ch\u1EA1y migration 100 (Team 2) trong Supabase");
   if (error) throw new Error(error.message);
-  if (patch.full_name) {
-    await db.auth.admin.updateUserById(id, { user_metadata: { full_name: patch.full_name } }).catch(() => {
-    });
-  }
-  if (patch.is_active === false) await db.auth.admin.signOut(id).catch(() => {
+  if (patch.is_active === false) await revokeAllSessionsFor(id).catch(() => {
   });
   bust(TAG.profiles, TAG.teams);
   revalidatePath("/users");
@@ -6019,13 +6053,12 @@ async function rejectUser(id) {
 }
 async function rejectUserLocal(id) {
   await requireActionUser(["admin"]);
-  const db = supabaseAdmin();
   let { data: p } = await sb.core().from("profiles").select("is_active, approved_at").eq("id", id).maybeSingle();
   if (!p) ({ data: p } = await sb.core().from("profiles").select("is_active").eq("id", id).maybeSingle());
-  const { data: u } = await db.auth.admin.getUserById(id);
-  const approvedBefore = p && "approved_at" in p ? !!p.approved_at : !!u.user?.last_sign_in_at;
+  const approvedBefore = p && "approved_at" in p ? !!p.approved_at : false;
   if (!p || p.is_active || approvedBefore) throw new Error("Ch\u1EC9 t\u1EEB ch\u1ED1i \u0111\u01B0\u1EE3c t\xE0i kho\u1EA3n \u0111ang ch\u1EDD duy\u1EC7t");
-  const { error } = await db.auth.admin.deleteUser(id);
+  await deleteCredential(id);
+  const { error } = await sb.core().from("profiles").delete().eq("id", id);
   if (error) throw new Error(error.message);
   bust(TAG.profiles, TAG.teams);
   revalidatePath("/users");
@@ -6035,10 +6068,24 @@ async function resetPassword(id) {
   return viaNest("USERS", "resetPassword", [id], () => attempt(async () => {
     await requireActionUser(["admin"]);
     const password = tempPassword();
-    const { error } = await supabaseAdmin().auth.admin.updateUserById(id, { password });
-    if (error) throw new Error(error.message);
+    await setPassword(id, password);
     return password;
   }));
+}
+async function changeOwnPassword(_, form) {
+  return viaNest("USERS", "changeOwnPassword", [_, form], () => changeOwnPasswordLocal(_, form));
+}
+async function changeOwnPasswordLocal(_, form) {
+  const user = await requireActionUser();
+  const pw = String(form.get("password") ?? "");
+  if (pw.length < 8) return { error: "M\u1EADt kh\u1EA9u t\u1ED1i thi\u1EC3u 8 k\xFD t\u1EF1" };
+  if (pw !== String(form.get("confirm") ?? "")) return { error: "Hai m\u1EADt kh\u1EA9u kh\xF4ng kh\u1EDBp" };
+  try {
+    await setPassword(user.id, pw);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Kh\xF4ng \u0111\u1ED5i \u0111\u01B0\u1EE3c m\u1EADt kh\u1EA9u" };
+  }
+  return { ok: true };
 }
 async function saveTeam(id, name, isActive = true) {
   return viaNest("USERS", "saveTeam", [id, name, isActive], () => saveTeamLocal(id, name, isActive));
@@ -8945,8 +8992,8 @@ init_server_only();
 var import_node_crypto3 = require("node:crypto");
 var TTL_MS = 2 * 60 * 60 * 1e3;
 var key = () => {
-  const k = process.env.SUPABASE_SECRET_KEY;
-  if (!k) throw new Error("Thi\u1EBFu SUPABASE_SECRET_KEY");
+  const k = process.env.UNDO_TOKEN_SECRET?.trim() || process.env.CRON_SECRET?.trim();
+  if (!k) throw new Error("Thi\u1EBFu UNDO_TOKEN_SECRET ho\u1EB7c CRON_SECRET (k\xFD token ho\xE0n t\xE1c)");
   return `undo:${k}`;
 };
 var mac = (body) => (0, import_node_crypto3.createHmac)("sha256", key()).update(body).digest("base64url");
@@ -9942,6 +9989,7 @@ async function confirmResultLocal(productId, _, form) {
 }
 
 // src/app/register/actions.ts
+var import_node_crypto4 = require("node:crypto");
 init_next_navigation();
 init_cache_tags();
 
@@ -9983,21 +10031,18 @@ async function registerLocal(form) {
   if (password.length < 8) redirect("/register?error=password");
   if (password !== formStr(form, "confirm")) redirect("/register?error=confirm");
   if (!await captchaOk(formStr(form, "cf-turnstile-response"))) redirect("/register?error=captcha");
-  const db = supabaseAdmin();
-  const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { full_name: fullName } });
+  const id = (0, import_node_crypto4.randomUUID)();
+  const { error } = await sb.core().from("profiles").insert({ id, email, full_name: fullName, role: "media", is_active: false, team_id: team.id });
   if (error) {
-    if (!error.message.toLowerCase().includes("already")) redirect("/register?error=fail");
-    const withCol = await sb.core().from("profiles").select("id, is_active, approved_at").eq("email", email).maybeSingle();
-    const old = withCol.error ? (await sb.core().from("profiles").select("id, is_active").eq("email", email).maybeSingle()).data : withCol.data;
-    if (old && !old.is_active) {
-      const never = old.approved_at !== void 0 ? !old.approved_at : !(await db.auth.admin.getUserById(old.id)).data.user?.last_sign_in_at;
-      if (never) redirect("/register?error=pending");
-    }
+    if (error.code !== "23505") redirect("/register?error=fail");
+    const { data: old } = await sb.core().from("profiles").select("is_active, approved_at").eq("email", email).maybeSingle();
+    if (old && !old.is_active && !old.approved_at) redirect("/register?error=pending");
     redirect("/register?error=exists");
   }
-  const { error: e2 } = await sb.core().from("profiles").insert({ id: data.user.id, email, full_name: fullName, role: "media", is_active: false, team_id: team.id });
-  if (e2) {
-    await db.auth.admin.deleteUser(data.user.id);
+  try {
+    await createCredential(id, password);
+  } catch {
+    await sb.core().from("profiles").delete().eq("id", id);
     redirect("/register?error=fail");
   }
   bust(TAG.profiles);
@@ -10016,6 +10061,7 @@ async function registerLocal(form) {
   buildVideoTable,
   cancelHandoff,
   cancelSession,
+  changeOwnPassword,
   claimPage,
   compareVideoTable,
   confirmResult,
@@ -10050,6 +10096,7 @@ async function registerLocal(form) {
   linkSku,
   linkSpuAction,
   loadChannelBreakdown,
+  logoutAll,
   moveHandoff,
   mutUserAls,
   recallProductMessage,

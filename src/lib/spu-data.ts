@@ -37,9 +37,9 @@ export type SpuMeta = { salesSource: "orders" | "sapo" | "none"; salesLines: num
 let cache: { at: number; rows: SpuRow[]; meta: SpuMeta } | null = null;
 // Chi tiết của một số video (nội dung, link bài, ảnh bìa) — nạp theo yêu cầu cho danh sách video đang hiện (ngăn video của 1 SPU, 8 video của cảnh báo dashboard)
 export type VideoDetail = { title: string; url: string | null; thumb: string | null };
-export async function loadVideoDetails(ids: string[]): Promise<Map<string, VideoDetail>> {
+
+async function loadVideoDetailsLocal(uniq: string[]): Promise<Map<string, VideoDetail>> {
   const out = new Map<string, VideoDetail>();
-  const uniq = [...new Set(ids.filter(Boolean))];
   const parts: string[][] = [];
   for (let i = 0; i < uniq.length; i += 150) parts.push(uniq.slice(i, i + 150));
   for (let i = 0; i < parts.length; i += 6) {
@@ -47,6 +47,17 @@ export async function loadVideoDetails(ids: string[]): Promise<Map<string, Video
     for (const { data } of res) for (const p of data ?? []) out.set(String(p.id), { title: String(p.message ?? "").replace(/#[\p{L}\p{N}_]+/gu, "").trim(), url: (p.permalink_url as string | null) ?? null, thumb: (p.thumbnail_url as string | null) ?? null });
   }
   return out;
+}
+
+export async function loadVideoDetails(ids: string[]): Promise<Map<string, VideoDetail>> {
+  const uniq = [...new Set(ids.filter(Boolean))];
+  if (!uniq.length) return new Map();
+  const { nestThin, nestPost } = await import("@/lib/nest");
+  if (nestThin()) {
+    const rec = await nestPost<Record<string, VideoDetail>>("/spu/video-details", { ids: uniq });
+    return new Map(Object.entries(rec ?? {}));
+  }
+  return loadVideoDetailsLocal(uniq);
 }
 
 // soft = true: lần cập nhật do HỆ THỐNG (đồng bộ) → người xem tiếp theo vẫn nhận ngay số cũ, số mới tải lại ở nền (stale-while-revalidate); mặc định xoá hẳn (nhập file, sửa tay)

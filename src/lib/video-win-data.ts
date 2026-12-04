@@ -3,9 +3,8 @@ import { sb } from "@/lib/supabase/admin";
 import type { First3d } from "@/lib/video-win";
 
 // Số liệu N ngày đầu kể từ ngày đăng của từng video (sales.video_first_days, migration 063). Chưa chạy migration → trả rỗng (nơi gọi tự dùng số hiện tại).
-export async function loadFirstDays(ids: string[], days: number): Promise<Map<string, First3d>> {
+async function loadFirstDaysLocal(uniq: string[], days: number): Promise<Map<string, First3d>> {
   const out = new Map<string, First3d>();
-  const uniq = [...new Set(ids.filter(Boolean))];
   const parts: string[][] = [];
   for (let i = 0; i < uniq.length; i += 2500) parts.push(uniq.slice(i, i + 2500));
   for (let i = 0; i < parts.length; i += 4) {
@@ -16,4 +15,15 @@ export async function loadFirstDays(ids: string[], days: number): Promise<Map<st
     }
   }
   return out;
+}
+
+export async function loadFirstDays(ids: string[], days: number): Promise<Map<string, First3d>> {
+  const uniq = [...new Set(ids.filter(Boolean))];
+  if (!uniq.length) return new Map();
+  const { nestThin, nestPost } = await import("@/lib/nest");
+  if (nestThin()) {
+    const rec = await nestPost<Record<string, First3d>>("/spu/video-first-days", { ids: uniq, days });
+    return new Map(Object.entries(rec ?? {}));
+  }
+  return loadFirstDaysLocal(uniq, days);
 }
