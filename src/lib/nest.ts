@@ -1,5 +1,5 @@
 import "server-only";
-import { supabaseAuth } from "@/lib/supabase/server";
+import { cookies } from "next/headers";
 import { nestAllFromEnv, thinPageParity, type ThinParity } from "@/lib/nest-thin";
 
 /** Next RSC → Nest. Flag `USE_NEST_<MODULE>=1` (TASKS, SPU, …). Off by default. */
@@ -76,8 +76,7 @@ export function nestQueryPath(path: string, query: Record<string, string>): stri
 }
 
 async function nestToken(): Promise<string> {
-  const { data } = await (await supabaseAuth()).auth.getSession();
-  const token = data.session?.access_token;
+  const token = (await cookies()).get("nt_at")?.value;
   if (!token) throw new Error("Chưa đăng nhập");
   return token;
 }

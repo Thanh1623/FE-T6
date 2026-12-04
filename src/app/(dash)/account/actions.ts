@@ -1,12 +1,13 @@
 "use server";
 
+import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { attempt } from "@/lib/action-result";
 import { TAG, bust } from "@/lib/cache-tags";
 import { requireActionUser } from "@/lib/session";
 import { sb } from "@/lib/supabase/admin";
-import { supabaseAuth } from "@/lib/supabase/server";
+import { revokeAllSessionsFor } from "@/lib/auth-store";
 import { viaNest } from "@/lib/nest";
 
 // Mỗi người tự sửa họ tên của mình (vai trò / team / email chỉ Quản lý đổi ở trang Người dùng)
@@ -23,9 +24,20 @@ export async function updateOwnProfile(fullName: string) {
   }));
 }
 
-// Đăng xuất khỏi mọi thiết bị (huỷ mọi phiên đăng nhập, kể cả phiên này)
+// Khoá mọi refresh token (mọi family) của chính mình — phần "huỷ phiên" của signOutEverywhere, chạy qua Nest.
+export async function logoutAll() {
+  return viaNest("ACCOUNT", "logoutAll", [], logoutAllLocal);
+}
+async function logoutAllLocal() {
+  const user = await requireActionUser();
+  await revokeAllSessionsFor(user.id);
+}
+
+// Đăng xuất khỏi mọi thiết bị (huỷ mọi phiên đăng nhập, kể cả phiên này) — thay auth.signOut({scope:"global"}).
 export async function signOutEverywhere() {
-  await requireActionUser();
-  await (await supabaseAuth()).auth.signOut({ scope: "global" });
+  await logoutAll();
+  const store = await cookies();
+  store.delete("nt_at");
+  store.delete("nt_rt");
   redirect("/login");
 }

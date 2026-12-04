@@ -1,7 +1,7 @@
 import "server-only";
 import { getTeams } from "@/lib/pipeline";
 import { roleLabel, type CurrentUser } from "@/lib/session";
-import { sb, supabaseAdmin } from "@/lib/supabase/admin";
+import { sb } from "@/lib/supabase/admin";
 
 export type AccountPagePayload = {
   fullName: string;
@@ -13,10 +13,9 @@ const dt = (iso: string | null | undefined) =>
 
 /** Page payload for `/account`. */
 export async function localAccountPage(user: CurrentUser): Promise<AccountPagePayload> {
-  const [teams, { data: profile }, { data: auth }] = await Promise.all([
+  const [teams, { data: profile }] = await Promise.all([
     getTeams(),
-    sb.core().from("profiles").select("created_at").eq("id", user.id).maybeSingle(),
-    supabaseAdmin().auth.admin.getUserById(user.id),
+    sb.core().from("profiles").select("created_at, last_login_at").eq("id", user.id).maybeSingle(),
   ]);
   const team = user.team_id ? teams.find((t) => t.id === user.team_id)?.name ?? null : null;
   return {
@@ -26,7 +25,7 @@ export async function localAccountPage(user: CurrentUser): Promise<AccountPagePa
       { label: "Vai trò", value: roleLabel(user.role, team) },
       { label: "Team", value: team ? `${team}${user.is_team_lead ? " · trưởng team" : ""}` : "Chưa có team" },
       { label: "Tham gia", value: dt(profile?.created_at as string | undefined) },
-      { label: "Đăng nhập gần nhất", value: dt(auth?.user?.last_sign_in_at) },
+      { label: "Đăng nhập gần nhất", value: dt(profile?.last_login_at as string | undefined) },
     ],
   };
 }

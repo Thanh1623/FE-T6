@@ -1,13 +1,10 @@
 import "server-only";
 import { cache } from "react";
-import { unstable_cache } from "next/cache";
-import { TAG } from "@/lib/cache-tags";
 import { redirect } from "next/navigation";
 import { sb } from "@/lib/supabase/admin";
-import { supabaseAuth } from "@/lib/supabase/server";
 
 export type { Role } from "@/lib/roles";
-import { normalizeRole, type Role } from "@/lib/roles";
+import type { Role } from "@/lib/roles";
 export { ROLE_LABELS, roleLabel } from "@/lib/roles";
 
 export type CurrentUser = {
@@ -16,40 +13,18 @@ export type CurrentUser = {
   team2_id: string | null;   // team thứ 2 (migration 100) — vd trưởng team kinh doanh kiêm duyệt mẫu R&D (team PT Sản Phẩm)
 };
 
-// Hồ sơ người dùng lưu tạm tối đa 60 giây (dùng chung mọi máy chủ) — bớt 1 lượt hỏi cơ sở dữ liệu (~0,2–0,3 giây) ở MỖI trang.
-// Khoá tài khoản / đổi vai trò / đổi team đều gọi bust(TAG.profiles) (users/actions) nên có hiệu lực ngay, không phải chờ hết hạn.
-const profileOf = (uid: string) => unstable_cache(async () => {
-  const { data } = await sb.core().from("profiles").select("*").eq("id", uid).maybeSingle();
-  return data;
-}, ["profile", uid], { tags: [TAG.profiles], revalidate: 60 })();
-
-// Người dùng hiện tại (1 lần/request). null nếu chưa đăng nhập hoặc tài khoản bị khoá.
+// Người dùng hiện tại (1 lần/request, cache theo request của React). null nếu chưa đăng nhập hoặc tài khoản bị khoá.
+// Luôn qua Nest /me — Nest tự ký + verify JWT (xem BE_T6 src/auth), FE không còn giữ secret hay tự đọc profiles.
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
-  // getClaims: kiểm chữ ký JWT (ES256) ngay tại máy chủ bằng khoá công khai đã cache — không gọi lên Supabase Auth
-  // như getUser (bớt 1 lượt mạng mỗi trang). Khoá / vô hiệu tài khoản vẫn có hiệu lực ngay nhờ kiểm is_active bên dưới.
-  const { data } = await (await supabaseAuth()).auth.getClaims();
-  const uid = data?.claims?.sub;
-  if (!uid) return null;
   const { nestGet, nestMeEnabled } = await import("@/lib/nest");
-  if (nestMeEnabled()) {
-    try {
-      return await nestGet<CurrentUser>("/me");
-    } catch {
-      return null;
-    }
+  if (!nestMeEnabled()) {
+    throw new Error("USE_NEST_ALL: getCurrentUser cần Nest (/me) — không còn fallback Supabase/local");
   }
-  // Phase 9: USE_NEST_ALL without NEST_API_URL must not hit service-role.
-  if (process.env.USE_NEST_ALL === "1") {
-    throw new Error("USE_NEST_ALL: getCurrentUser không fallback profileOf");
+  try {
+    return await nestGet<CurrentUser>("/me");
+  } catch {
+    return null;
   }
-  const profile = await profileOf(uid);
-  if (!profile?.is_active) return null;
-  return {
-    id: profile.id, email: profile.email, full_name: profile.full_name, role: normalizeRole(profile.role),
-    // Trước migration 015 chưa có 2 cột này
-    team_id: profile.team_id ?? null, is_team_lead: !!profile.is_team_lead,
-    team2_id: profile.team2_id ?? null,
-  };
 });
 
 // Trang: chưa đăng nhập → /login; sai vai trò → về trang chủ

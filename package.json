@@ -37,9 +37,10 @@
     "phase8:parity": "pnpm run posts:parity && pnpm run users:parity && pnpm run account:parity && pnpm run shell:parity"
   },
   "dependencies": {
-    "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.117.2",
+    "bcryptjs": "^3.0.3",
     "cloudinary": "^2.11.0",
+    "jsonwebtoken": "^9.0.3",
     "next": "16.3.8",
     "react": "19.2.8",
     "react-dom": "19.2.8",
@@ -49,6 +50,7 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
+    "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",

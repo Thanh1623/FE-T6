@@ -7,7 +7,7 @@ import Paged from "@/components/Paged";
 import { unwrap } from "@/lib/action-result";
 
 type User = {
-  id: string; email: string; full_name: string; role: Role; is_active: boolean; last_sign_in_at: string | null;
+  id: string; email: string; full_name: string; role: Role; is_active: boolean; last_login_at: string | null;
   approved_at?: string | null;   // migration 037: null = chưa được duyệt lần nào; undefined = chưa chạy migration
   team_id: string | null; is_team_lead: boolean; created_at?: string; team2_id?: string | null;
 };
@@ -86,7 +86,7 @@ export default function UserAdmin({ users, teams, meId }: { users: User[]; teams
   const [fStatus, setFStatus] = useState("");
   const [approve, setApprove] = useState<Record<string, { role: Role; team_id: string }>>({});
   // Chờ duyệt = chưa từng được duyệt (approved_at null) — đăng nhập thử không làm tài khoản rơi sang "Đã khoá". Chưa chạy migration 037 → dùng cách cũ
-  const isPending = (u: User) => !u.is_active && (u.approved_at === undefined ? !u.last_sign_in_at : !u.approved_at);
+  const isPending = (u: User) => !u.is_active && (u.approved_at === undefined ? !u.last_login_at : !u.approved_at);
   const norm = (t: string) => t.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d");
   const needle = norm(q.trim());
   const shown = users.filter((u) =>
@@ -246,7 +246,7 @@ export default function UserAdmin({ users, teams, meId }: { users: User[]; teams
                   </td>
                 )}
                 <td className="px-4 py-3 text-ink-2">
-                  {u.last_sign_in_at ? new Date(u.last_sign_in_at).toLocaleString("vi-VN") : "Chưa đăng nhập"}
+                  {u.last_login_at ? new Date(u.last_login_at).toLocaleString("vi-VN") : "Chưa đăng nhập"}
                 </td>
                 <td className="px-4 py-3">{u.is_active ? "Hoạt động" : isPending(u) ? <span className="rounded-md bg-warn-bg px-2 py-0.5 text-xs text-warn-ink">Chờ duyệt</span> : "Đã khoá"}</td>
                 <td className="whitespace-nowrap px-4 py-3 text-right">

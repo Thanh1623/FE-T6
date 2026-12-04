@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
 import { nestApiUrl, nestRndSourceEnabled } from "@/lib/nest";
 import { takeRndSource } from "@/lib/rnd-source";
-import { supabaseAuth } from "@/lib/supabase/server";
+import { cookies } from "next/headers";
 
 // GET /api/rnd/source?product=<id> — team bấm "Lấy source": ghi nhận ai (team nào) lấy rồi chuyển tới kho source của sản phẩm.
 export async function GET(req: Request) {
@@ -31,8 +31,7 @@ export async function GET(req: Request) {
 async function nestSource(productId: string): Promise<{ url: string }> {
   const base = nestApiUrl();
   if (!base) throw new Error("Thiếu NEST_API_URL");
-  const { data } = await (await supabaseAuth()).auth.getSession();
-  const token = data.session?.access_token;
+  const token = (await cookies()).get("nt_at")?.value;
   if (!token) throw new Error("Chưa đăng nhập");
   const res = await fetch(`${base}/api/rnd/source?product=${encodeURIComponent(productId)}`, {
     headers: { Authorization: `Bearer ${token}` },

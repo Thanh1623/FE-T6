@@ -1,8 +1,8 @@
 export { mutUserAls } from "../shim/session-worker";
 export { NestRedirect } from "../shim/next-navigation";
 export { getGridPrefs, saveGridPrefs } from "../../../src/app/(dash)/grid-prefs-actions";
-export { updateOwnProfile } from "../../../src/app/(dash)/account/actions";
-export { createUser, updateUser, rejectUser, resetPassword, saveTeam } from "../../../src/app/(dash)/users/actions";
+export { updateOwnProfile, logoutAll } from "../../../src/app/(dash)/account/actions";
+export { createUser, updateUser, rejectUser, resetPassword, saveTeam, changeOwnPassword } from "../../../src/app/(dash)/users/actions";
 export {
   claimPage, releasePage, addTeamTags, removeTeamTag, connectPages, deactivateChannel, setRndPage,
 } from "../../../src/app/(dash)/team/actions";
