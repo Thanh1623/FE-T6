@@ -14,6 +14,7 @@ create table if not exists fbtraffic.auth_credentials (
 );
 alter table fbtraffic.auth_credentials enable row level security;
 revoke all on fbtraffic.auth_credentials from public;
+grant select, insert, update, delete on fbtraffic.auth_credentials to service_role;
 
 create table if not exists fbtraffic.auth_refresh_tokens (
   id          uuid primary key default gen_random_uuid(),
@@ -29,6 +30,7 @@ create index if not exists auth_refresh_tokens_user_id_idx on fbtraffic.auth_ref
 create index if not exists auth_refresh_tokens_family_id_idx on fbtraffic.auth_refresh_tokens (family_id);
 alter table fbtraffic.auth_refresh_tokens enable row level security;
 revoke all on fbtraffic.auth_refresh_tokens from public;
+grant select, insert, update, delete on fbtraffic.auth_refresh_tokens to service_role;
 
 alter table fbtraffic.profiles add column if not exists last_login_at timestamptz;
 
