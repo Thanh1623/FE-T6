@@ -1,17 +1,23 @@
-/** ponytail: Nest/worker — TTL cache in-memory (Next dùng unstable_cache thật). revalidateTag → Next webhook. */
-
+/** ponytail: Nest/worker — TTL cache in-memory (Next dùng unstable_cache thật). revalidateTag → Next webhook.
+ *  Khóa PHẢI gồm args — giống Next. Trước đây chỉ keyParts → Dashboard S2 Win Traffic = 0 mãi vì lần gọi
+ *  đầu (wt rỗng / thị trường khác) bị tái sử dụng cho mọi bộ lọc (05/12/2026). */
 type Slot = { exp: number; p: Promise<unknown> };
 const slots = new Map<string, Slot>();
+
+const argKey = (args: unknown[]): string => {
+  try { return JSON.stringify(args) ?? "undefined"; } catch { return String(args.length); }
+};
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function unstable_cache<T extends (...args: any[]) => any>(fn: T, keyParts?: string[], opts?: unknown): T {
   const revalidate = typeof opts === "object" && opts && "revalidate" in opts
     ? Number((opts as { revalidate?: number }).revalidate) || 60
     : 60;
-  const key = keyParts?.join("\0") || `fn:${fn.name || "anon"}`;
+  const prefix = keyParts?.join("\0") || `fn:${fn.name || "anon"}`;
 
   return (async (...args: unknown[]) => {
     const now = Date.now();
+    const key = `${prefix}\0${argKey(args)}`;
     const hit = slots.get(key);
     if (hit && now < hit.exp) return hit.p;
     const p = Promise.resolve(fn(...args)).catch((e) => {

@@ -7,7 +7,7 @@ import { canonOf, canonPosts, expandCodes, loadSpuAliases } from "@/lib/spu-alia
 import type { WinFlags, WinRules } from "@/lib/spu-tracking";
 import type { Market } from "@/lib/channel-market";
 
-import { heavyQuery } from "@/lib/db-gate";
+import { heavyRpc } from "@/lib/db-gate";
 import { VN_DAY_FMT } from "@/lib/vn-date";
 // QUY TẮC WIN DUY NHẤT (biên bản họp R&D × ĐVKD, ngưỡng chỉnh ở trang KPI → core.settings 'spu_rules'.win) — xem docs/KIEN-TRUC-TONG-HOP-SPU.md, mục 6.1.
 // Cùng một bộ ngưỡng, HAI cách tính tuỳ đối tượng:
@@ -115,7 +115,7 @@ type RollingOut = { wt: string[]; order: string[]; meta: RollingWin["meta"] };
 async function rollingFromDb(a: RollingArgs & { today: string }): Promise<RollingOut> {
   const salesPages = a.salesPageIds !== undefined ? a.salesPageIds : a.pageIds;
   const [gainRes, sales] = await Promise.all([
-    heavyQuery(async () => sb.sales().rpc("spu_traffic_gain", { p: { today: a.today, days: a.rules.traffic.days, ...(a.pageIds ? { channels: a.pageIds } : {}) } })),
+    heavyRpc(() => sb.sales().rpc("spu_traffic_gain", { p: { today: a.today, days: a.rules.traffic.days, ...(a.pageIds ? { channels: a.pageIds } : {}) } })),
     loadDailySales({
       from: addDays(a.today, -(a.rules.order.days - 1)), to: a.today,
       channels: a.channels.length ? a.channels : undefined, pageIds: salesPages ? (salesPages.length ? salesPages : ["-"]) : undefined,

@@ -197,9 +197,10 @@ var init_vn_date = __esm({
 // packages/ncptsp-core/shim/next-cache.ts
 function unstable_cache(fn, keyParts, opts) {
   const revalidate = typeof opts === "object" && opts && "revalidate" in opts ? Number(opts.revalidate) || 60 : 60;
-  const key = keyParts?.join("\0") || `fn:${fn.name || "anon"}`;
+  const prefix = keyParts?.join("\0") || `fn:${fn.name || "anon"}`;
   return (async (...args) => {
     const now = Date.now();
+    const key = `${prefix}\0${argKey(args)}`;
     const hit = slots.get(key);
     if (hit && now < hit.exp) return hit.p;
     const p = Promise.resolve(fn(...args)).catch((e) => {
@@ -231,11 +232,18 @@ function revalidateTag(tag, profile) {
     signal: AbortSignal.timeout(1e4)
   }).catch((e) => console.error("revalidate webhook l\u1ED7i", tag, e));
 }
-var slots;
+var slots, argKey;
 var init_next_cache = __esm({
   "packages/ncptsp-core/shim/next-cache.ts"() {
     "use strict";
     slots = /* @__PURE__ */ new Map();
+    argKey = (args) => {
+      try {
+        return JSON.stringify(args) ?? "undefined";
+      } catch {
+        return String(args.length);
+      }
+    };
   }
 });
 
@@ -3990,7 +3998,7 @@ async function loadLaunchWinFlags(a) {
 async function rollingFromDb(a) {
   const salesPages = a.salesPageIds !== void 0 ? a.salesPageIds : a.pageIds;
   const [gainRes, sales] = await Promise.all([
-    heavyQuery(async () => sb.sales().rpc("spu_traffic_gain", { p: { today: a.today, days: a.rules.traffic.days, ...a.pageIds ? { channels: a.pageIds } : {} } })),
+    heavyRpc(() => sb.sales().rpc("spu_traffic_gain", { p: { today: a.today, days: a.rules.traffic.days, ...a.pageIds ? { channels: a.pageIds } : {} } })),
     loadDailySales({
       from: addDays5(a.today, -(a.rules.order.days - 1)),
       to: a.today,
@@ -4241,8 +4249,13 @@ async function dashFromSql(d, q) {
   const tones = new Map(DASH_GROUPS);
   return {
     s0: { active: d.s0.active, hot: d.s0.hot, normal: d.s0.normal, slow: d.s0.slow, bad: d.s0.bad, noStockSold: d.s0.no_stock_sold },
+    // S2–S4 đếm từ cờ Win của request này ∩ SPU Active — không lấy d.win của SQL (Nest cache từng bỏ args → S2 = 0 dù /spu có 3)
     s1: d.s1,
-    winNow: d.win,
+    winNow: {
+      wt: d.active_codes.filter((c) => q.win.wt.has(c)).length,
+      win: d.active_codes.filter((c) => q.win.order.has(c)).length,
+      star: d.active_codes.filter((c) => q.win.wt.has(c) && q.win.order.has(c)).length
+    },
     s1Codes: new Set(d.s1_codes),
     videoCats: d.cats,
     videoGroups: d.groups.map((g) => ({ label: g.label, tone: tones.get(g.label) ?? "var(--ink-1)", spu: g.spu, withVideo: g.with_video, posted: g.posted })),

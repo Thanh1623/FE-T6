@@ -92,7 +92,12 @@ export async function dashFromSql(d: SqlDash, q: DashParams): Promise<Omit<DashS
   const tones = new Map<string, string>(DASH_GROUPS);
   return {
     s0: { active: d.s0.active, hot: d.s0.hot, normal: d.s0.normal, slow: d.s0.slow, bad: d.s0.bad, noStockSold: d.s0.no_stock_sold },
-    s1: d.s1, winNow: d.win, s1Codes: new Set(d.s1_codes),
+    // S2–S4 đếm từ cờ Win của request này ∩ SPU Active — không lấy d.win của SQL (Nest cache từng bỏ args → S2 = 0 dù /spu có 3)
+    s1: d.s1, winNow: {
+      wt: d.active_codes.filter((c) => q.win.wt.has(c)).length,
+      win: d.active_codes.filter((c) => q.win.order.has(c)).length,
+      star: d.active_codes.filter((c) => q.win.wt.has(c) && q.win.order.has(c)).length,
+    }, s1Codes: new Set(d.s1_codes),
     videoCats: d.cats, videoGroups: d.groups.map((g) => ({ label: g.label, tone: tones.get(g.label) ?? "var(--ink-1)", spu: g.spu, withVideo: g.with_video, posted: g.posted })),
     stockStatus, activeCodes: new Set(d.active_codes),
     alertViews: d.alerts.rows.map((r) => viewFromSql(r, { days: q.days, rules: q.rules })),

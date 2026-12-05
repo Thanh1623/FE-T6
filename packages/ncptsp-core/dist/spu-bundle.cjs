@@ -52,9 +52,10 @@ var init_date_range = __esm({
 // packages/ncptsp-core/shim/next-cache.ts
 function unstable_cache(fn, keyParts, opts) {
   const revalidate = typeof opts === "object" && opts && "revalidate" in opts ? Number(opts.revalidate) || 60 : 60;
-  const key = keyParts?.join("\0") || `fn:${fn.name || "anon"}`;
+  const prefix = keyParts?.join("\0") || `fn:${fn.name || "anon"}`;
   return (async (...args) => {
     const now = Date.now();
+    const key = `${prefix}\0${argKey(args)}`;
     const hit = slots.get(key);
     if (hit && now < hit.exp) return hit.p;
     const p = Promise.resolve(fn(...args)).catch((e) => {
@@ -75,11 +76,18 @@ function unstable_cache(fn, keyParts, opts) {
     return p;
   });
 }
-var slots;
+var slots, argKey;
 var init_next_cache = __esm({
   "packages/ncptsp-core/shim/next-cache.ts"() {
     "use strict";
     slots = /* @__PURE__ */ new Map();
+    argKey = (args) => {
+      try {
+        return JSON.stringify(args) ?? "undefined";
+      } catch {
+        return String(args.length);
+      }
+    };
   }
 });
 
@@ -2210,7 +2218,7 @@ async function computeFromDb(a) {
 async function rollingFromDb(a) {
   const salesPages = a.salesPageIds !== void 0 ? a.salesPageIds : a.pageIds;
   const [gainRes, sales] = await Promise.all([
-    heavyQuery(async () => sb.sales().rpc("spu_traffic_gain", { p: { today: a.today, days: a.rules.traffic.days, ...a.pageIds ? { channels: a.pageIds } : {} } })),
+    heavyRpc(() => sb.sales().rpc("spu_traffic_gain", { p: { today: a.today, days: a.rules.traffic.days, ...a.pageIds ? { channels: a.pageIds } : {} } })),
     loadDailySales({
       from: addDays3(a.today, -(a.rules.order.days - 1)),
       to: a.today,
